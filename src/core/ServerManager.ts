@@ -99,6 +99,8 @@ export class ServerManager implements Disposable {
   /** TLS fingerprints accepted with "Accept Once", per server, for this session. */
   private readonly acceptedCerts = new Map<string, Set<string>>();
   private readonly emitter = new Emitter<string>();
+  /** Servers logged in to successfully during this session. */
+  private readonly loggedIn = new Set<string>();
   /** Fires with a server id whenever its connection state changes. */
   readonly onDidChangeConnection = this.emitter.event;
 
@@ -164,6 +166,14 @@ export class ServerManager implements Disposable {
     return (this.pools.get(id)?.pool.size ?? 0) > 0;
   }
 
+  /**
+   * A connection can be opened without asking anything: a local folder, or a server already logged in to during this
+   * session (its secrets and host key are known by now). Background checks only connect in that case.
+   */
+  canConnectQuietly(server: ServerConfig): boolean {
+    return server.type === 'local' || this.isConnected(server.id) || this.loggedIn.has(server.id);
+  }
+
   async disconnect(id?: string): Promise<void> {
     for (const [sid, entry] of this.pools) {
       if (id && sid !== id) continue;
@@ -220,6 +230,7 @@ export class ServerManager implements Disposable {
         cleanup = built.cleanup;
         await built.client.connect();
         log.info(`Connected to ${server.name}`);
+        this.loggedIn.add(server.id);
         if (!shellOnly) this.emitter.fire(server.id);
         if (prompted) void this.credentials.offerToSave(server, built.secretKind);
         return { client: built.client, cleanup };

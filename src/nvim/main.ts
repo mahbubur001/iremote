@@ -10,6 +10,7 @@ import { TransferQueue } from '../core/TransferQueue';
 import { StateCache } from '../core/StateCache';
 import { Deployer, type ConflictDecision, type ConflictInfo } from '../core/Deployer';
 import { SyncEngine } from '../core/SyncEngine';
+import { localUnchanged, remoteUnchanged } from '../core/compare';
 import type { AutoUploadMode } from '../config/schema';
 import { RemoteError } from '../protocol/types';
 import { log, type LogLevel } from '../util/log';
@@ -183,7 +184,9 @@ rpc.on('upload', async ({ paths, serverId }: { paths: string[]; serverId?: strin
   paths.forEach((p) => remotePathFor(target, p));
   const checkConflict = target.options.warnOnNewerRemote !== 'none';
   const single = paths.length === 1 && (await fs.stat(paths[0]).then((s) => s.isFile(), () => false));
-  const result = single ? await c.deployer.uploadFile(target, paths[0], checkConflict) : await c.deployer.upload(target, paths, checkConflict);
+  const result = single
+    ? await c.deployer.uploadFile(target, paths[0], checkConflict, undefined, { skipUpToDate: !target.options.overwriteUpToDate })
+    : await c.deployer.upload(target, paths, checkConflict);
   return summary(server, result);
 });
 
@@ -192,6 +195,48 @@ rpc.on('download', async ({ paths, serverId }: { paths: string[]; serverId?: str
   const { server, target } = await resolveTarget(c, paths[0], serverId);
   const result = await c.deployer.download(target, paths.map((p) => remotePathFor(target, p)));
   return summary(server, result);
+});
+
+/** Remote versions already reported per local path, so each server-side change is announced once. */
+const announced = new Map<string, string>();
+
+/**
+ * "Notify about remote changes" for local files (checked on FocusGained): which of these mapped files changed on the
+ * project's default server since the last upload or download. Only servers that connect without a prompt are asked.
+ */
+rpc.on('localRemoteCheck', async ({ paths }: { paths: string[] }) => {
+  const c = ready();
+  const changed: { path: string; remotePath: string; server: string; localEdits: boolean }[] = [];
+  for (const path of paths) {
+    try {
+      const project = await c.config.projectFor(path);
+      if (!project?.config.options.notifyRemoteChanges) continue;
+      const server = c.config.defaultServer(project);
+      if (!server || !c.servers.canConnectQuietly(server)) continue;
+      const target = c.config.target(server);
+      const remotePath = target.mapper.isDeployable(path) ? target.mapper.toRemote(path) : undefined;
+      const record = remotePath && c.cache.get(server.id, remotePath);
+      if (!remotePath || !record) continue;
+      const st = await c.deployer.withClient(target, (cl) => cl.stat(remotePath));
+      if (!st || st.type === 'dir' || remoteUnchanged(st, record)) continue;
+      const version = `${st.size}:${st.mtime}`;
+      if (announced.get(path) === version) continue;
+      announced.set(path, version);
+      const local = await fs.stat(path).catch(() => undefined);
+      const localEdits = !local || !localUnchanged({ size: local.size, mtime: local.mtimeMs }, record);
+      changed.push({ path, remotePath, server: server.name, localEdits });
+    } catch {
+      // Offline or not configured: nothing to report.
+    }
+  }
+  return changed;
+});
+
+/** Download that always transfers (the user asked for the server version, e.g. from a remote-change notice). */
+rpc.on('downloadReplacing', async ({ path }: { path: string }) => {
+  const c = ready();
+  const { server, target } = await resolveTarget(c, path);
+  return summary(server, await c.deployer.downloadFile(target, remotePathFor(target, path), path));
 });
 
 rpc.on('fetchRemote', async ({ path, serverId }: { path: string; serverId?: string }) => {

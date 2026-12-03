@@ -80,7 +80,10 @@ local function render(view)
       local line = string.format(
         "%-14s %-13s %-50s %9s %-11s │ %9s %-11s %s",
         ACTION_ICON[item.action],
-        STATE_LABEL[item.state] or item.state,
+        (item.wasSynced and item.state == "remoteOnly" and "deleted local")
+          or (item.wasSynced and item.state == "localOnly" and "deleted remote")
+          or STATE_LABEL[item.state]
+          or item.state,
         item.rel,
         item["local"] and size(item["local"].size) or "—",
         item["local"] and when(item["local"].mtime) or "",

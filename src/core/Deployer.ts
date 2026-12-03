@@ -4,6 +4,7 @@ import { posix, dirname, join, normalize } from 'node:path';
 import type { DeploymentOptions, ServerConfig } from '../config/schema';
 import { RemoteError, type ProgressFn, type RemoteClient, type RemoteStat } from '../protocol/types';
 import { splitRemote, writeReplacing } from './safeWrite';
+import { classify, sameTime } from './compare';
 import type { PathMapper } from './PathMapper';
 import type { StateCache } from './StateCache';
 import type { TransferQueue } from './TransferQueue';
@@ -34,11 +35,14 @@ export interface DeployHooks {
 
 export interface TransferResult {
   transferred: number;
+  /** Skipped by the user (conflict prompt). */
   skipped: number;
+  /** Not transferred because both sides already match (PhpStorm: "Overwrite up-to-date files" off). */
+  upToDate: number;
   failed: { path: string; error: unknown }[];
 }
 
-const emptyResult = (): TransferResult => ({ transferred: 0, skipped: 0, failed: [] });
+const emptyResult = (): TransferResult => ({ transferred: 0, skipped: 0, upToDate: 0, failed: [] });
 
 export const sha1File = (path: string): Promise<string> =>
   new Promise((resolve, reject) => {
@@ -56,8 +60,6 @@ const parseMode = (s: string): number | undefined => {
   return /^[0-7]{3,4}$/.test(t) ? parseInt(t, 8) : undefined;
 };
 
-/** Size and mtime tolerances: FTP/SFTP report whole seconds. */
-const sameTime = (a: number, b: number) => Math.abs(a - b) < 2000;
 
 export class Deployer {
   /** Local paths recently written by downloads; auto-upload must not echo them back to the server. */
@@ -134,6 +136,20 @@ export class Deployer {
     return { target: t, localPath, remotePath, remote, reason };
   }
 
+  /**
+   * Both sides are exactly as iRemote left them after the last transfer of this file. Without such a record nothing
+   * counts as up to date: equal size and close timestamps alone don't prove equal content.
+   */
+  private async isUpToDate(client: RemoteClient, t: DeploymentTarget, localPath: string, remotePath: string, remote?: RemoteStat): Promise<boolean> {
+    const st = remote ?? (await client.stat(remotePath));
+    if (!st || (st.type !== 'file' && st.targetType !== 'file')) return false;
+    const local = await fs.stat(localPath).catch(() => undefined);
+    if (!local?.isFile()) return false;
+    const record = this.cache.get(t.server.id, remotePath);
+    if (!record) return false;
+    return classify({ size: local.size, mtime: local.mtimeMs }, st, record) === 'same';
+  }
+
   /** Records the post-transfer state so later conflict checks and syncs are accurate. */
   async remember(client: RemoteClient, t: DeploymentTarget, localPath: string, remotePath: string, sha1?: string): Promise<void> {
     const [remote, local] = await Promise.all([client.stat(remotePath), fs.stat(localPath)]);
@@ -193,8 +209,14 @@ export class Deployer {
     return true;
   }
 
-  /** Queues a single file upload. */
-  uploadFile(t: DeploymentTarget, localPath: string, checkConflict: boolean, result = emptyResult()): Promise<TransferResult> {
+  /** Queues a single file upload; with `skipUpToDate` a file that already matches the server is left alone. */
+  uploadFile(
+    t: DeploymentTarget,
+    localPath: string,
+    checkConflict: boolean,
+    result = emptyResult(),
+    opts: { skipUpToDate?: boolean } = {},
+  ): Promise<TransferResult> {
     const remotePath = t.mapper.toRemote(localPath);
     if (!remotePath) return Promise.resolve(result);
     return this.queue
@@ -206,6 +228,10 @@ export class Deployer {
         target: remotePath,
         key: `${t.server.id}:${remotePath}`,
         run: async (client, progress) => {
+          if (opts.skipUpToDate && (await this.isUpToDate(client, t, localPath, remotePath))) {
+            result.upToDate++;
+            return;
+          }
           const done = await this.uploadWithClient(client, t, localPath, remotePath, { checkConflict, progress });
           if (done) result.transferred++;
           else result.skipped++;
@@ -258,7 +284,8 @@ export class Deployer {
       const empty = dirs.filter((d) => !withFiles.has(d) && !dirs.some((o) => o !== d && dirname(o) === d));
       await Promise.all(empty.map((d) => this.mkdir(t, t.mapper.toRemote(d)!).catch((error) => result.failed.push({ path: d, error }))));
     }
-    await Promise.all(files.map((f) => this.uploadFile(t, f, checkConflict, result)));
+    const skipUpToDate = !t.options.overwriteUpToDate;
+    await Promise.all(files.map((f) => this.uploadFile(t, f, checkConflict, result, { skipUpToDate })));
     return result;
   }
 
@@ -302,7 +329,14 @@ export class Deployer {
     await this.remember(client, t, localPath, remotePath);
   }
 
-  downloadFile(t: DeploymentTarget, remotePath: string, localPath: string, result = emptyResult()): Promise<TransferResult> {
+  /** Queues a single file download; with `skipUpToDate` a local file that already matches is left alone. */
+  downloadFile(
+    t: DeploymentTarget,
+    remotePath: string,
+    localPath: string,
+    result = emptyResult(),
+    opts: { skipUpToDate?: boolean; remote?: RemoteStat } = {},
+  ): Promise<TransferResult> {
     return this.queue
       .enqueue({
         kind: 'download',
@@ -312,6 +346,10 @@ export class Deployer {
         target: localPath,
         key: `${t.server.id}:${remotePath}`,
         run: async (client, progress) => {
+          if (opts.skipUpToDate && (await this.isUpToDate(client, t, localPath, remotePath, opts.remote))) {
+            result.upToDate++;
+            return;
+          }
           await this.downloadWithClient(client, t, remotePath, localPath, progress);
           result.transferred++;
         },
@@ -349,14 +387,14 @@ export class Deployer {
   /** Download files and folders (PhpStorm "Download from…"). Remote paths must be mapped. */
   async download(t: DeploymentTarget, remotePaths: string[]): Promise<TransferResult> {
     const result = emptyResult();
-    const all: { remote: string; local: string }[] = [];
+    const all: { remote: string; local: string; stat: RemoteStat }[] = [];
     const emptyDirs: string[] = [];
     await this.withClient(t, async (client) => {
       for (const r of remotePaths) {
         const { files, dirs } = await this.collectRemote(client, t, r);
         for (const f of files) {
           const local = t.mapper.toLocal(f.path);
-          if (local && !t.mapper.isLocalExcluded(local)) all.push({ remote: f.path, local });
+          if (local && !t.mapper.isLocalExcluded(local)) all.push({ remote: f.path, local, stat: f.stat });
         }
         if (t.options.createEmptyDirectories) {
           for (const d of dirs) {
@@ -368,7 +406,8 @@ export class Deployer {
     });
     emptyDirs.forEach((d) => this.markOwnWrite(d));
     await Promise.all(emptyDirs.map((d) => fs.mkdir(d, { recursive: true })));
-    await Promise.all(all.map(({ remote, local }) => this.downloadFile(t, remote, local, result)));
+    const skipUpToDate = !t.options.overwriteUpToDate;
+    await Promise.all(all.map(({ remote, local, stat }) => this.downloadFile(t, remote, local, result, { skipUpToDate, remote: stat })));
     return result;
   }
 

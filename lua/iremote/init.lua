@@ -201,7 +201,8 @@ local function report(verb, r)
   elseif r.transferred == 0 and r.skipped > 0 then
     notify(string.format("%s to %s: skipped (%d)", verb, r.server, r.skipped), vim.log.levels.WARN)
   else
-    notify(string.format("%s %d file(s) — %s", verb, r.transferred, r.server), vim.log.levels.INFO, { id = "iremote_transfer" })
+    local up_to_date = (r.upToDate or 0) > 0 and string.format(", %d already up to date", r.upToDate) or ""
+    notify(string.format("%s %d file(s)%s — %s", verb, r.transferred, up_to_date, r.server), vim.log.levels.INFO, { id = "iremote_transfer" })
   end
 end
 
@@ -297,6 +298,61 @@ local function check_remote_buffers()
       end
     end)
   end
+end
+
+--- "Notify about remote changes" for local files: offers Compare / Download when the default server's copy of an
+--- open file changed since the last upload or download.
+local function check_local_buffers()
+  local paths = {}
+  for _, buf in ipairs(vim.api.nvim_list_bufs()) do
+    local name = vim.api.nvim_buf_get_name(buf)
+    if vim.api.nvim_buf_is_loaded(buf) and vim.bo[buf].buftype == "" and name ~= "" and not vim.b[buf].iremote then
+      table.insert(paths, name)
+    end
+  end
+  if #paths == 0 then
+    return
+  end
+  call("localRemoteCheck", { paths = paths }, function(changed)
+    for _, c in ipairs(changed or {}) do
+      local msg = vim.fn.fnamemodify(c.path, ":t") .. " changed on " .. c.server .. " since your last upload or download"
+      if c.localEdits then
+        msg = msg .. " (you have local changes too)"
+      end
+      vim.ui.select({ "Compare", "Download", "Ignore" }, { prompt = msg }, function(choice)
+        if choice == "Compare" then
+          M.compare(c.path)
+        elseif choice == "Download" then
+          local buf = vim.fn.bufnr(c.path)
+          local modified = buf ~= -1 and vim.bo[buf].modified
+          if c.localEdits or modified then
+            vim.ui.select({ "Replace my changes", "Cancel" }, { prompt = "Replace your local changes with the server version?" }, function(ok)
+              if ok == "Replace my changes" then
+                M.download_replacing(c.path)
+              end
+            end)
+          else
+            M.download_replacing(c.path)
+          end
+        end
+      end)
+    end
+  end)
+end
+
+--- Downloads one file from the default server and reloads its buffer, discarding unsaved edits.
+function M.download_replacing(path)
+  call("downloadReplacing", { path = path }, function(r)
+    report("Downloaded", r)
+    vim.schedule(function()
+      local buf = vim.fn.bufnr(path)
+      if buf ~= -1 then
+        vim.api.nvim_buf_call(buf, function()
+          vim.cmd("edit!")
+        end)
+      end
+    end)
+  end)
 end
 
 --- Deployment settings dialog (servers, connection, mappings, excluded paths, options).
@@ -556,6 +612,7 @@ function M.setup(opts)
       callback = function()
         if initialized then
           check_remote_buffers()
+          check_local_buffers()
         end
       end,
     })

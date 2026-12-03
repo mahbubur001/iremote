@@ -21,13 +21,15 @@ dialogs as PhpStorm's **Deployment** settings and **Remote Host** tool window.
 | Skip external changes, delete remote files when local are deleted | ✓ |
 | Warn when uploading over newer file (timestamp & size / content) | ✓ with **Overwrite / Compare / Skip** |
 | Override file / folder permissions, preserve timestamps, create empty dirs | ✓ |
+| Overwrite up-to-date files | ✓ off: Upload / Download skip files unchanged on both sides since the last transfer |
 | Exclude items by name | ✓ (`.git;.idea;*.log` …) |
-| Upload to… / Download from… / Compare with Deployed Version | ✓ (Explorer, editor and tab context menus → **Deployment**) |
-| Sync with Deployed to… | ✓ side-by-side dialog with per-file direction |
-| Remote Host tool window | ✓ one server at a time (**Choose Server…** switches it), browse, edit, create, rename, delete, chmod, drag & drop |
+| Upload to… / Download from… / Compare with Deployed Version (on…) | ✓ (Explorer, editor and tab context menus → **Deployment**) |
+| Open in Browser (web path) | ✓ **Open in Browser**, and **Open in Browser** / **Copy Web URL** in Remote Host |
+| Sync with Deployed to… | ✓ side-by-side dialog with per-file direction; files deleted on one side are shown as deleted and the delete is proposed; **Sync with Local…** from a Remote Host folder |
+| Remote Host tool window | ✓ one server at a time (**Choose Server…** switches it), browse, edit, create, rename, delete, chmod, drag & drop (asks before replacing); **Add Server as Workspace Folder** |
 | Edit remote file | ✓ native editor via the `iremote://` file system; saving writes to the server |
-| Notify about remote changes | ✓ open remote files are re-checked when VS Code regains focus |
-| File Transfer tool window | ✓ panel with direction, progress, duration and errors |
+| Notify about remote changes | ✓ open remote files are re-checked when VS Code regains focus; open local files changed on the default server get a Compare / Download notice |
+| File Transfer tool window | ✓ panel with direction, progress, duration and errors; **Cancel Pending Transfers**, **Disconnect All Servers**, **Forget Saved Credentials…** |
 | Tools \| Start SSH Session… | ✓ **Start SSH Session…** lists your iRemote SFTP servers (project and global) and `~/.ssh/config` hosts; also **SSH Session…** in the terminal's new-terminal dropdown and **Open SSH Session Here** in Remote Host |
 
 ### Security
@@ -134,7 +136,7 @@ code examples/demo           # demo project wired to the local test servers (use
 ```
 
 Press F5 in the `iremote` folder to run the extension from source, or `npm run package` and
-`code --install-extension iremote-1.0.0.vsix` to install it.
+`code --install-extension iremote-<version>.vsix` to install it.
 
 ### Architecture
 

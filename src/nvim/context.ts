@@ -29,6 +29,7 @@ export interface Summary {
   server: string;
   transferred: number;
   skipped: number;
+  upToDate: number;
   failed: { path: string; error: string }[];
 }
 
@@ -36,6 +37,7 @@ export const summary = (server: NvimServer, r: TransferResult): Summary => ({
   server: server.name,
   transferred: r.transferred,
   skipped: r.skipped,
+  upToDate: r.upToDate,
   failed: r.failed.map((f) => ({ path: f.path, error: errorMessage(f.error) })),
 });
 

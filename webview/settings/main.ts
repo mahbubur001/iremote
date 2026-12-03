@@ -994,7 +994,7 @@ const renderOptions = (o: UiOptions): HTMLElement => {
       ),
       checkbox('Create empty directories', o.createEmptyDirectories, (v) => ((o.createEmptyDirectories = v), markDirty())),
       checkbox('Preserve file timestamps', o.preserveTimestamps, (v) => ((o.preserveTimestamps = v), markDirty())),
-      checkbox('Overwrite up-to-date files', o.overwriteUpToDate, (v) => ((o.overwriteUpToDate = v), markDirty()), 'During sync, also offer to upload files that are already identical.'),
+      checkbox('Overwrite up-to-date files', o.overwriteUpToDate, (v) => ((o.overwriteUpToDate = v), markDirty()), 'Upload and Download also transfer files unchanged since the last transfer; Sync offers them for upload.'),
       labeled(
         'Warn when uploading over newer file:',
         select(o.warnOnNewerRemote, [['timestampAndSize', 'Compare timestamp and size'], ['content', 'Compare content'], ['none', 'No']], (v) => ((o.warnOnNewerRemote = v), markDirty())),
@@ -1006,7 +1006,7 @@ const renderOptions = (o: UiOptions): HTMLElement => {
     ),
     section(
       'Remote files',
-      checkbox('Notify about remote changes', o.notifyRemoteChanges, (v) => ((o.notifyRemoteChanges = v), markDirty()), 'Re-check open remote files when VS Code regains focus.'),
+      checkbox('Notify about remote changes', o.notifyRemoteChanges, (v) => ((o.notifyRemoteChanges = v), markDirty()), 'When VS Code regains focus, check open files against the server and report changes made there.'),
       checkbox('Confirm deleting remote files', o.confirmRemoteDelete, (v) => ((o.confirmRemoteDelete = v), markDirty())),
     ),
     section('Permissions', permRow('Override default permissions on files:', 'filePermissions', '644'), permRow('Override default permissions on folders:', 'folderPermissions', '755')),

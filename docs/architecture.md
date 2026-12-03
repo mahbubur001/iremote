@@ -59,9 +59,12 @@ types are known gets the "host key changed" warning, not the first-connection pr
   excluded entries (and entries whose local copy still exists) with their parent folders. Renames/moves in the Remote
   Host refuse to replace an existing target unless the user confirmed it (`overwrite`).
 - **`StateCache`** stores remote mtime/size, local mtime/size and SHA-1 per server and remote path after each transfer.
-  It is the baseline for conflict checks and sync classification.
+  It is the baseline for conflict checks, sync classification and "up to date": with `overwriteUpToDate` off, folder
+  Upload / Download skip files whose both sides still match the record (no record → always transferred).
 - **`SyncEngine`** walks both sides and classifies each file (local-only, remote-only, changed locally / remotely /
-  both, same) for the Sync dialog. With `allowShellCommands` on SFTP it hashes remote files with `sha1sum`.
+  both, same) for the Sync dialog; `core/compare.ts` holds the pure rules. A file with a record that now exists on one
+  side only was deleted on the other: if the remaining copy is unchanged, the proposed action propagates the delete.
+  With `allowShellCommands` on SFTP it hashes remote files with `sha1sum`.
 
 ## Configuration — `src/config/`
 
@@ -83,7 +86,10 @@ types are known gets the "host key changed" warning, not the first-connection pr
   changed on the server in the meantime.
 - **`features/AutoUploader`** listens to saves, file creation/rename/delete and (in `always` mode) a file watcher, and
   implements *upload on save*, *skip external changes* and *delete remote files when local are deleted*.
-- **`features/RemoteChangeMonitor`** re-checks open remote files when the window regains focus.
+- **`features/RemoteChangeMonitor`** re-checks open files when the window regains focus or an editor becomes active:
+  remote editors reload (or warn when dirty); mapped local files whose default-server copy changed since the last
+  transfer get a Compare / Download notice. It only connects to servers that need no prompt
+  (`ServerManager.canConnectQuietly`).
 - **`ssh/`** — SSH sessions: `hosts.ts` (pure host list: iRemote servers, `~/.ssh/config`, recent hosts; authorized_keys command) and `SshTerminal` (a `Pseudoterminal` over an ssh2 shell
   channel, connected with `ServerManager.connectShell`, which runs the normal login flow without the SFTP subsystem
   or the pool). Commands and the terminal profile provider are in `commands/ssh.ts`.

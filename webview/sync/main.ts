@@ -48,6 +48,10 @@ const allowedActions = (i: UiSyncItem): SyncAction[] => {
   return ['download', 'deleteRemote', 'skip'];
 };
 
+/** A file that was synchronized before and now exists on one side only was deleted on the other side. */
+const stateLabel = (i: UiSyncItem): string =>
+  i.wasSynced && i.state === 'remoteOnly' ? 'Deleted locally' : i.wasSynced && i.state === 'localOnly' ? 'Deleted remotely' : STATE_LABELS[i.state];
+
 const visible = () => items.filter((i) => filters[i.state] || selected.has(i.id));
 
 const root = document.getElementById('app')!;
@@ -183,11 +187,11 @@ const table = (): HTMLElement => {
           'tr',
           {
             class: `${selected.has(i.id) ? 'selected' : ''} state-${i.state}`,
-            title: `${STATE_LABELS[i.state]}${i.wasSynced && (i.state === 'localOnly' || i.state === 'remoteOnly') ? ' (was synchronized before — possibly deleted on the other side)' : ''}\n${i.remotePath}`,
+            title: `${stateLabel(i)}\n${i.remotePath}`,
             on: { click: (e) => onRowClick(e as MouseEvent, i, list), dblclick: () => post({ type: 'diff', id: i.id }) },
           },
           h('td', { class: 'chk' }, h('input', { type: 'checkbox', checked: selected.has(i.id), on: { click: (e) => e.stopPropagation(), change: () => (selected.has(i.id) ? selected.delete(i.id) : selected.add(i.id), render()) } })),
-          h('td', { class: 'path' }, h('div', { class: 'path-cell' }, h('span', { class: `badge state-${i.state}` }, STATE_LABELS[i.state]), h('span', { class: 'rel' }, i.rel))),
+          h('td', { class: 'path' }, h('div', { class: 'path-cell' }, h('span', { class: `badge state-${i.state}` }, stateLabel(i)), h('span', { class: 'rel' }, i.rel))),
           h(
             'td',
             { class: 'side' },

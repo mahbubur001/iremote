@@ -66,6 +66,16 @@ export const defaultOrPick = async (config: ConfigStore, project: Project, place
 export const reportResult = (verb: string, server: ResolvedServer, result: TransferResult): void => {
   const parts = [`${verb} ${result.transferred} file(s) ${verb === 'Uploaded' ? 'to' : 'from'} ${server.name}`];
   if (result.skipped) parts.push(`${result.skipped} skipped`);
+  if (result.upToDate) parts.push(`${result.upToDate} already up to date`);
+  if (result.failed.length === 0 && result.transferred === 0 && result.skipped === 0 && result.upToDate > 0) {
+    // An explicit transfer that did nothing must say why.
+    const what = result.upToDate === 1 ? 'The file is' : `All ${result.upToDate} files are`;
+    void vscode.window.showInformationMessage(
+      `${what} already up to date on ${server.name}. Turn on "Overwrite up-to-date files" in Deployment Options to transfer them anyway.`,
+    );
+    log.info(parts.join(', '));
+    return;
+  }
   if (result.failed.length === 0) {
     vscode.window.setStatusBarMessage(`$(check) ${parts.join(', ')}`, 5000);
     log.info(parts.join(', '));

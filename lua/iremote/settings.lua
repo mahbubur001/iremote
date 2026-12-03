@@ -155,7 +155,7 @@ local OPTION_FIELDS = {
   { key = "folderPermissions", label = "Folder permissions (octal, empty = default)", kind = "text" },
   { key = "excludeNames", label = "Exclude items by name (comma separated)", kind = "list" },
   { key = "confirmRemoteDelete", label = "Confirm deleting remote files", kind = "bool" },
-  { key = "overwriteUpToDate", label = "Overwrite up-to-date files (sync)", kind = "bool" },
+  { key = "overwriteUpToDate", label = "Overwrite up-to-date files", kind = "bool" },
   { key = "notifyRemoteChanges", label = "Notify about remote changes", kind = "bool" },
   { key = "concurrency", label = "Parallel transfers", kind = "number" },
 }

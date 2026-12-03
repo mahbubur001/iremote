@@ -82,7 +82,6 @@ src/
   config/
     schema.ts                  types + JSON schema
     ConfigStore.ts             load/save .vscode/iremote.json, watch changes
-    PhpStormImporter.ts        parse .idea/webServers.xml + deployment.xml
     secrets.ts                 SecretStorage wrapper
   protocol/
     RemoteClient.ts            interface: connect, list, stat, read, write, mkdir, rm, rename, chmod, exec?
@@ -98,11 +97,11 @@ src/
     RemoteFileSystemProvider.ts  iremote:// scheme
   views/
     RemoteHostTree.ts          Remote Host browser
-    TransferLogView.ts
+    TransferView.ts            File Transfer panel
+    StatusBar.ts, Decorations.ts
     SyncPanel/                 webview: sync dialog
     SettingsPanel/             webview: Deployment settings
   commands/                    upload, download, sync, compare, browse, toggleAuto, setDefault…
-  ui/StatusBar.ts, Decorations.ts
 ```
 
 ### 2.4 Config file (`.vscode/iremote.json`, no secrets)
@@ -155,7 +154,7 @@ src/
 | **1 MVP (SFTP)** | config file + SecretStorage, SftpClient + pool, PathMapper, Upload/Download commands, auto-upload on save, Remote Host tree, FS provider (open/edit/save remote), transfer log, status bar | edit file locally → saved remotely; browse & edit remote file |
 | **2 Parity core** | FTP/FTPS, Compare with deployed, conflict warning (StateCache), delete/rename propagation, excludes, permissions, multiple mappings, multiple servers + default switch | matches PhpStorm daily workflow |
 | **3 Sync & UI** | Sync dialog webview, Settings webview (PhpStorm-like tabs: Connection / Mappings / Excluded Paths), Test connection, auto-detect root, drag-drop in tree, file decorations | non-JSON users can configure everything |
-| **4 Advanced** | WebDAV, Local/mounted, import from PhpStorm `.idea`, `~/.ssh/config` + agent + jump host, keepalive/reconnect, hash compare via `exec sha1sum`, "Open in browser" (web path) | power-user parity |
+| **4 Advanced** | WebDAV, Local/mounted, ~~import from PhpStorm `.idea`~~ (removed in 1.2.4), `~/.ssh/config` + agent + jump host, keepalive/reconnect, hash compare via `exec sha1sum`, "Open in browser" (web path) | power-user parity |
 | **5 Ship** | docs, icons, telemetry opt-in (or none), Marketplace + Open VSX publish | v1.0 published |
 
 ---
@@ -172,4 +171,4 @@ src/
 ## 5. Competitive landscape
 - `liximomo.sftp` — popular, unmaintained; `Natizyskunk.sftp` fork — maintained, JSON-only, no real Remote Host browser/sync dialog.
 - MS **Remote-SSH** — needs SSH shell + vscode-server on host; useless for FTP/shared hosting.
-- Gap iRemote fills: **PhpStorm-parity UX** — settings UI, mappings, Remote Host browser with native editing, sync dialog, conflict detection, PhpStorm config import.
+- Gap iRemote fills: **PhpStorm-parity UX** — settings UI, mappings, Remote Host browser with native editing, sync dialog, conflict detection.

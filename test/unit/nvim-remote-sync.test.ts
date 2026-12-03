@@ -246,3 +246,29 @@ test('nvim settings: read, validate + save, test connection, secrets', async () 
     await fs.rm(base, { recursive: true, force: true });
   }
 });
+
+test('nvim: up-to-date uploads are skipped and remote changes to mapped local files are reported once', async () => {
+  const p = await project({ autoUpload: 'never' });
+  const { child, client } = startServer({});
+  try {
+    await init(client, p.base);
+    const file = join(p.root, 'page.php');
+    await fs.writeFile(file, 'v1');
+    type Summary = { transferred: number; upToDate: number };
+    assert.equal((await client.call<Summary>('upload', { paths: [file] })).transferred, 1);
+    assert.deepEqual(await client.call<Summary>('upload', { paths: [file] }).then((r) => [r.transferred, r.upToDate]), [0, 1]);
+
+    // Nothing changed on the server: nothing to report.
+    assert.deepEqual(await client.call('localRemoteCheck', { paths: [file] }), []);
+    await fs.writeFile(join(p.site, 'page.php'), 'changed on the server');
+    const changed = await client.call<{ path: string; remotePath: string; localEdits: boolean }[]>('localRemoteCheck', { paths: [file] });
+    assert.deepEqual(changed.map((c) => [c.path, c.remotePath, c.localEdits]), [[file, join(p.site, 'page.php'), false]]);
+    // The same server version is announced only once.
+    assert.deepEqual(await client.call('localRemoteCheck', { paths: [file] }), []);
+
+    await client.call('downloadReplacing', { path: file });
+    assert.equal(await read(file), 'changed on the server');
+  } finally {
+    await stopServer(client, child);
+  }
+});

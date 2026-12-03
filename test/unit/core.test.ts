@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { classify, defaultAction } from '../../src/core/SyncEngine';
+import { classify, defaultAction, suggestAction } from '../../src/core/SyncEngine';
 import { StateCache } from '../../src/core/StateCache';
 import { ConnectionPool } from '../../src/core/ConnectionPool';
 import { TransferQueue } from '../../src/core/TransferQueue';
@@ -238,4 +238,18 @@ test('TransferQueue handles a large folder upload without rescanning the queue',
   assert.equal(q.pendingCount, 0);
   assert.ok(Date.now() - started < 5_000, `took ${Date.now() - started} ms`);
   await pool.dispose();
+});
+
+test('suggestAction propagates deletes of synchronized files and keeps changed copies', () => {
+  const record = { remoteMtime: 10_000, remoteSize: 5, localMtime: 10_000, localSize: 5, sha1: 'x', at: 0 };
+  const same = { size: 5, mtime: 10_000 };
+  const changed = { size: 9, mtime: 60_000 };
+  const r = (s: { size: number; mtime: number }) => ({ type: 'file' as const, ...s });
+  assert.equal(suggestAction('remoteOnly', undefined, r(same), record, false), 'deleteRemote');
+  assert.equal(suggestAction('remoteOnly', undefined, r(changed), record, false), 'download');
+  assert.equal(suggestAction('remoteOnly', undefined, r(same), undefined, false), 'download');
+  assert.equal(suggestAction('localOnly', same, undefined, record, false), 'deleteLocal');
+  assert.equal(suggestAction('localOnly', changed, undefined, record, false), 'upload');
+  assert.equal(suggestAction('same', same, r(same), record, false), 'skip');
+  assert.equal(suggestAction('same', same, r(same), record, true), 'upload');
 });

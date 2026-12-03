@@ -130,7 +130,8 @@ expand them. Size, modification time and permissions are shown on the right.
 
 Remote files open as temp copies (named like the original, so filetype detection works). `:write` saves to the server;
 if the file changed on the server since you opened it you are asked before it is overwritten. When Neovim regains focus,
-open remote files that changed on the server offer to reload.
+open remote files that changed on the server offer to reload, and open local files whose copy on the default server
+changed since the last upload or download offer Compare / Download (`notifyRemoteChanges`).
 
 ## Sync with Deployed
 
@@ -165,6 +166,8 @@ require("iremote").setup({
   log_level = "brief",                              -- errors | brief | details
   timeout_seconds = 20,
   idle_close_seconds = 300,
+  open_local_if_mapped = true,                      -- Remote Host opens the mapped local file when it exists
+  check_remote_on_focus = true,                     -- on FocusGained, check open files for changes on the server
 })
 ```
 

@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, mkdirSync, writeFileSync, existsSync, readFileSync, readdirSync, chmodSync, statSync, symlinkSync, lstatSync } from 'node:fs';
+import { mkdtempSync, mkdirSync, writeFileSync, existsSync, readFileSync, readdirSync, chmodSync, statSync, symlinkSync, lstatSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { LocalClient } from '../../src/protocol/LocalClient';
@@ -9,6 +9,7 @@ import { tempNameFor, writeReplacing } from '../../src/core/safeWrite';
 import { ConnectionPool } from '../../src/core/ConnectionPool';
 import { TransferQueue } from '../../src/core/TransferQueue';
 import { StateCache } from '../../src/core/StateCache';
+import { SyncEngine } from '../../src/core/SyncEngine';
 import { Deployer, type DeploymentTarget } from '../../src/core/Deployer';
 import { PathMapper } from '../../src/core/PathMapper';
 import { defaultOptions, type ServerConfig } from '../../src/config/schema';
@@ -154,4 +155,55 @@ test('temporary upload names stay next to the target for POSIX and Windows paths
   assert.match(tempNameFor('C:\\site\\index.php'), /^C:\\site\\\.index\.php\.[0-9a-f]{16}\.iremote-tmp$/);
   assert.match(tempNameFor('/C:/site/index.php'), /^\/C:\/site\/\.index\.php\./);
   assert.match(tempNameFor('index.php'), /^\.index\.php\./);
+});
+
+test('folder upload and download skip files that are already up to date unless overwriteUpToDate is on', async () => {
+  const { project, remote, target, deployer, write } = await setup();
+  write(project, 'src/a.php', 'a');
+  write(project, 'src/b.php', 'b');
+  let r = await deployer.upload(target, [join(project, 'src')], false);
+  assert.deepEqual([r.transferred, r.upToDate], [2, 0]);
+
+  r = await deployer.upload(target, [join(project, 'src')], false);
+  assert.deepEqual([r.transferred, r.upToDate], [0, 2]);
+
+  write(project, 'src/b.php', 'b changed');
+  r = await deployer.upload(target, [join(project, 'src')], false);
+  assert.deepEqual([r.transferred, r.upToDate], [1, 1]);
+  assert.equal(readFileSync(join(remote, 'src/b.php'), 'utf8'), 'b changed');
+
+  r = await deployer.download(target, [slash(join(remote, 'src'))]);
+  assert.deepEqual([r.transferred, r.upToDate], [0, 2]);
+  write(remote, 'src/a.php', 'a changed on the server');
+  r = await deployer.download(target, [slash(join(remote, 'src'))]);
+  assert.deepEqual([r.transferred, r.upToDate], [1, 1]);
+  assert.equal(readFileSync(join(project, 'src/a.php'), 'utf8'), 'a changed on the server');
+
+  target.options = { ...target.options, overwriteUpToDate: true };
+  r = await deployer.upload(target, [join(project, 'src')], false);
+  assert.deepEqual([r.transferred, r.upToDate], [2, 0]);
+});
+
+test('sync proposes deleting on the other side when a synchronized file was deleted on one side', async () => {
+  const { project, remote, target, deployer, write, rp } = await setup();
+  const cache = (deployer as unknown as { cache: StateCache }).cache;
+  const sync = new SyncEngine(deployer, cache);
+  write(project, 'gone-local.php', '1');
+  write(project, 'gone-remote.php', '2');
+  write(project, 'changed-after.php', '3');
+  write(remote, 'never-synced.php', '4');
+  await deployer.upload(target, [join(project, 'gone-local.php'), join(project, 'gone-remote.php'), join(project, 'changed-after.php')], false);
+  rmSync(join(project, 'gone-local.php'));
+  rmSync(join(remote, 'gone-remote.php'));
+  rmSync(join(project, 'changed-after.php'));
+  write(remote, 'changed-after.php', 'edited on the server after the local delete');
+
+  const pool = new ConnectionPool(() => new LocalClient(), { maxConnections: 1, idleCloseMs: 60_000 });
+  const items = await pool.use((c) => sync.compare(c, target, [project], { compareContents: false, maxDownloadCompareBytes: 0 }));
+  const action = (name: string) => items.find((i) => i.remotePath === rp(name))?.action;
+  assert.equal(action('gone-local.php'), 'deleteRemote');
+  assert.equal(action('gone-remote.php'), 'deleteLocal');
+  assert.equal(action('changed-after.php'), 'download');
+  assert.equal(action('never-synced.php'), 'download');
+  await pool.dispose();
 });

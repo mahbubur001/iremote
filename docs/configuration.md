@@ -46,8 +46,8 @@ storage (`servers.json`), so every project can use it. Mappings and excluded pat
 | `folderPermissions` | `""` | Override default permissions on folders |
 | `excludeNames` | `.svn .cvs .idea .DS_Store .git .hg .vscode node_modules` | Exclude items by name (globs matched against every path segment) |
 | `confirmRemoteDelete` | `true` | Confirm deleting remote files |
-| `overwriteUpToDate` | `false` | Overwrite up-to-date files (sync) |
-| `notifyRemoteChanges` | `true` | Notify about remote changes (re-check open remote files when VS Code regains focus) |
+| `overwriteUpToDate` | `false` | Overwrite up-to-date files. Off: Upload / Download skip files that are unchanged on both sides since iRemote last transferred them |
+| `notifyRemoteChanges` | `true` | Notify about remote changes: when the window regains focus, open remote files are re-checked, and open local files whose copy on the default server changed since the last transfer get a Compare / Download notice (only for servers that connect without a prompt) |
 | `concurrency` | `4` | Parallel transfers per server |
 
 *Upload on explicit save* uploads only on a manual save (not auto-save). External changes are only uploaded in

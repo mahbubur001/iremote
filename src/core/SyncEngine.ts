@@ -2,10 +2,10 @@ import { promises as fs } from 'node:fs';
 import type { RemoteClient, RemoteStat } from '../protocol/types';
 import type { Deployer, DeploymentTarget } from './Deployer';
 import { sha1Buffer, sha1File } from './Deployer';
-import type { StateCache, SyncRecord } from './StateCache';
+import type { StateCache } from './StateCache';
+import { classify, suggestAction, type SyncAction, type SyncState } from './compare';
 
-export type SyncState = 'same' | 'localOnly' | 'remoteOnly' | 'localNewer' | 'remoteNewer' | 'conflict';
-export type SyncAction = 'upload' | 'download' | 'deleteRemote' | 'deleteLocal' | 'skip';
+export { classify, defaultAction, suggestAction, type SyncAction, type SyncState } from './compare';
 
 export interface SyncItem {
   id: number;
@@ -26,48 +26,7 @@ export interface CompareOptions {
   maxDownloadCompareBytes: number;
 }
 
-const sameTime = (a: number, b: number) => Math.abs(a - b) < 2000;
-
 const shellQuote = (s: string) => `'${s.replace(/'/g, `'\\''`)}'`;
-
-export const defaultAction = (state: SyncState): SyncAction => {
-  switch (state) {
-    case 'localOnly':
-    case 'localNewer':
-      return 'upload';
-    case 'remoteOnly':
-    case 'remoteNewer':
-      return 'download';
-    case 'same':
-    case 'conflict':
-      return 'skip';
-  }
-};
-
-/** Pure classification of one file pair; exported for unit tests. */
-export const classify = (
-  local: { size: number; mtime: number } | undefined,
-  remote: RemoteStat | undefined,
-  record: SyncRecord | undefined,
-): SyncState => {
-  if (local && !remote) return 'localOnly';
-  if (!local && remote) return 'remoteOnly';
-  if (!local || !remote) return 'same';
-  if (record) {
-    const localChanged = local.size !== record.localSize || !sameTime(local.mtime, record.localMtime);
-    const timeKnown = remote.mtime > 0 && record.remoteMtime > 0;
-    const remoteChanged = remote.size !== record.remoteSize || (timeKnown && !sameTime(remote.mtime, record.remoteMtime));
-    if (!localChanged && !remoteChanged) return 'same';
-    if (localChanged && !remoteChanged) return 'localNewer';
-    if (!localChanged && remoteChanged) return 'remoteNewer';
-    return 'conflict';
-  }
-  if (remote.mtime === 0) return local.size === remote.size ? 'same' : 'conflict';
-  if (local.size === remote.size && sameTime(local.mtime, remote.mtime)) return 'same';
-  if (local.mtime > remote.mtime + 2000) return 'localNewer';
-  if (remote.mtime > local.mtime + 2000) return 'remoteNewer';
-  return 'conflict';
-};
 
 export class SyncEngine {
   constructor(
@@ -107,7 +66,7 @@ export class SyncEngine {
     for (const [remotePath, e] of byRemote) {
       const record = this.cache.get(t.server.id, remotePath);
       const state = classify(e.local, e.remote, record);
-      const action = state === 'same' && t.options.overwriteUpToDate ? 'upload' : defaultAction(state);
+      const action = suggestAction(state, e.local, e.remote, record, t.options.overwriteUpToDate);
       items.push({ id: id++, remotePath, localPath: e.localPath, local: e.local, remote: e.remote, state, action, wasSynced: !!record });
     }
 

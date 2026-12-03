@@ -115,7 +115,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
     new StatusBar(config, queue),
     new Decorations(config),
     new AutoUploader(config, deployer),
-    new RemoteChangeMonitor(config, servers, fsProvider),
+    new RemoteChangeMonitor(config, servers, fsProvider, cache, deployer),
     new GitIgnoreOffer(config, context.workspaceState),
     ...registerDeploymentCommands(services),
     ...registerRemoteCommands(services),

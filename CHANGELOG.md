@@ -1,5 +1,17 @@
 # Changelog
 
+## 1.3.0
+
+- **Overwrite up-to-date files** now works like PhpStorm: with it off (the default), Upload and Download skip files that
+  are unchanged on both sides since iRemote last transferred them, and say so ("already up to date"). Files without a
+  transfer record are always transferred.
+- **Notify about remote changes** also covers local files: when an open file's copy on the default server changed since
+  the last upload or download, a notice offers Compare / Download (VS Code and Neovim). Only servers that can connect
+  without a prompt are checked.
+- **Sync** no longer brings back files you deleted: a synchronized file deleted on one side and unchanged on the other
+  is shown as "Deleted locally" / "Deleted remotely" and the delete is proposed for the other side.
+- New Marketplace icon matching the Remote Host icon.
+
 ## 1.2.7
 
 - Dependencies: `basic-ftp` 6.2.6, `ssh-config` 5.3.1; development tools (`@vscode/vsce`, `eslint`,
