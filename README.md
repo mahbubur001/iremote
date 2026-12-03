@@ -98,6 +98,7 @@ Settings are stored in `.vscode/iremote.json` (validated by a JSON schema). Exam
 | `iremote.settings.openIn` | `popup` | Open Deployment Settings as a popup over the window (`popup`, VS Code's modal editor; falls back to `window` when `workbench.editor.useModal` is `off`), in its own floating window (`window`) or as an editor tab (`editor`). |
 | `iremote.remoteHost.openBehavior` | `remote` | Open files from Remote Host directly on the server, or the local mapped copy when it exists. |
 | `iremote.remoteHost.showHiddenFiles` | `true` | Show dot-files in Remote Host. |
+| `iremote.remoteHost.showSize` / `showDate` / `showPermissions` | `false` | Show size, modification date and permissions (`rw-r--r--`) after each name in Remote Host; also toggled from the view's **…** menu, like PhpStorm. |
 | `iremote.ssh.knownHostsFiles` | `[]` | Extra known_hosts files (like OpenSSH `UserKnownHostsFile`); `~/.ssh/known_hosts` is always used. |
 | `iremote.connection.timeoutSeconds` | `20` | Connection / command timeout. |
 | `iremote.connection.idleCloseSeconds` | `300` | Close idle connections after this time. |

@@ -2,7 +2,7 @@ import * as vscode from 'vscode';
 import { randomBytes } from 'node:crypto';
 
 /** Webview document with a strict CSP: only bundled scripts (nonce) and styles/fonts from the extension. */
-export const webviewHtml = (webview: vscode.Webview, extensionUri: vscode.Uri, entry: 'settings' | 'sync', title: string): string => {
+export const webviewHtml = (webview: vscode.Webview, extensionUri: vscode.Uri, entry: 'settings' | 'sync' | 'permissions', title: string): string => {
   const nonce = randomBytes(16).toString('base64');
   const asset = (file: string) => webview.asWebviewUri(vscode.Uri.joinPath(extensionUri, 'dist', 'webview', file));
   return `<!DOCTYPE html>

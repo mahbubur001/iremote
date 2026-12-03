@@ -2,7 +2,7 @@
   "name": "iremote",
   "displayName": "iRemote — Deployment & Remote Host",
   "description": "PhpStorm-style deployment for VS Code: SFTP, FTP, FTPS, WebDAV and local servers with path mappings, auto-upload, Remote Host browser, direct remote editing, sync and compare.",
-  "version": "1.3.0",
+  "version": "1.4.0",
   "publisher": "itemcoder",
   "license": "MIT",
   "repository": {
@@ -55,6 +55,16 @@
         "selector": [
           {
             "filenamePattern": "*.iremote-deployment"
+          }
+        ],
+        "priority": "option"
+      },
+      {
+        "viewType": "iremote.permissions",
+        "displayName": "iRemote Change Permissions",
+        "selector": [
+          {
+            "filenamePattern": "*.iremote-permissions"
           }
         ],
         "priority": "option"
@@ -180,6 +190,36 @@
         "icon": "$(collapse-all)"
       },
       {
+        "command": "iremote.remote.toggleShowSize",
+        "title": "Show Size",
+        "category": "iRemote"
+      },
+      {
+        "command": "iremote.remote.toggleShowSize.on",
+        "title": "✓ Show Size",
+        "category": "iRemote"
+      },
+      {
+        "command": "iremote.remote.toggleShowDate",
+        "title": "Show Date",
+        "category": "iRemote"
+      },
+      {
+        "command": "iremote.remote.toggleShowDate.on",
+        "title": "✓ Show Date",
+        "category": "iRemote"
+      },
+      {
+        "command": "iremote.remote.toggleShowPermissions",
+        "title": "Show Permissions",
+        "category": "iRemote"
+      },
+      {
+        "command": "iremote.remote.toggleShowPermissions.on",
+        "title": "✓ Show Permissions",
+        "category": "iRemote"
+      },
+      {
         "command": "iremote.remote.open",
         "title": "Edit Remote File",
         "category": "iRemote",
@@ -203,13 +243,23 @@
         "icon": "$(new-folder)"
       },
       {
+        "command": "iremote.remote.newFile.menu",
+        "title": "File",
+        "category": "iRemote"
+      },
+      {
+        "command": "iremote.remote.newFolder.menu",
+        "title": "Directory",
+        "category": "iRemote"
+      },
+      {
         "command": "iremote.remote.rename",
         "title": "Rename…",
         "category": "iRemote"
       },
       {
         "command": "iremote.remote.delete",
-        "title": "Delete",
+        "title": "Delete…",
         "category": "iRemote"
       },
       {
@@ -236,7 +286,7 @@
       },
       {
         "command": "iremote.remote.copyPath",
-        "title": "Copy Remote Path",
+        "title": "Copy Absolute Path",
         "category": "iRemote"
       },
       {
@@ -481,6 +531,26 @@
         {
           "command": "iremote.remote.duplicate",
           "when": "false"
+        },
+        {
+          "command": "iremote.remote.toggleShowSize.on",
+          "when": "false"
+        },
+        {
+          "command": "iremote.remote.toggleShowDate.on",
+          "when": "false"
+        },
+        {
+          "command": "iremote.remote.toggleShowPermissions.on",
+          "when": "false"
+        },
+        {
+          "command": "iremote.remote.newFile.menu",
+          "when": "false"
+        },
+        {
+          "command": "iremote.remote.newFolder.menu",
+          "when": "false"
         }
       ],
       "explorer/context": [
@@ -568,6 +638,16 @@
           "group": "1_transfer@2.5"
         }
       ],
+      "iremote.remote.new": [
+        {
+          "command": "iremote.remote.newFile.menu",
+          "group": "1_new@1"
+        },
+        {
+          "command": "iremote.remote.newFolder.menu",
+          "group": "1_new@2"
+        }
+      ],
       "view/title": [
         {
           "command": "iremote.remote.switchServer",
@@ -588,6 +668,36 @@
           "command": "iremote.openSettings",
           "when": "view == iremote.remoteHost",
           "group": "navigation@4"
+        },
+        {
+          "command": "iremote.remote.toggleShowSize",
+          "when": "view == iremote.remoteHost && !config.iremote.remoteHost.showSize",
+          "group": "0_view@1"
+        },
+        {
+          "command": "iremote.remote.toggleShowSize.on",
+          "when": "view == iremote.remoteHost && config.iremote.remoteHost.showSize",
+          "group": "0_view@1"
+        },
+        {
+          "command": "iremote.remote.toggleShowDate",
+          "when": "view == iremote.remoteHost && !config.iremote.remoteHost.showDate",
+          "group": "0_view@2"
+        },
+        {
+          "command": "iremote.remote.toggleShowDate.on",
+          "when": "view == iremote.remoteHost && config.iremote.remoteHost.showDate",
+          "group": "0_view@2"
+        },
+        {
+          "command": "iremote.remote.toggleShowPermissions",
+          "when": "view == iremote.remoteHost && !config.iremote.remoteHost.showPermissions",
+          "group": "0_view@3"
+        },
+        {
+          "command": "iremote.remote.toggleShowPermissions.on",
+          "when": "view == iremote.remoteHost && config.iremote.remoteHost.showPermissions",
+          "group": "0_view@3"
         },
         {
           "command": "iremote.disconnectAll",
@@ -624,122 +734,117 @@
         {
           "command": "iremote.remote.open",
           "when": "view == iremote.remoteHost && viewItem =~ /^remote-file/",
-          "group": "1_open@1"
+          "group": "4_open@1"
         },
         {
           "command": "iremote.remote.openLocal",
           "when": "view == iremote.remoteHost && viewItem =~ /^remote-file.*mapped/",
-          "group": "1_open@2"
-        },
-        {
-          "command": "iremote.remote.newFile",
-          "when": "view == iremote.remoteHost && viewItem =~ /^remote-(dir|server)/",
-          "group": "2_new@1"
-        },
-        {
-          "command": "iremote.remote.newFolder",
-          "when": "view == iremote.remoteHost && viewItem =~ /^remote-(dir|server)/",
-          "group": "2_new@2"
+          "group": "4_open@2"
         },
         {
           "command": "iremote.remote.uploadHere",
           "when": "view == iremote.remoteHost && viewItem =~ /^remote-(dir|server)/",
-          "group": "3_transfer@1"
+          "group": "7_transfer@1"
         },
         {
           "command": "iremote.remote.download",
           "when": "view == iremote.remoteHost && viewItem =~ /^remote-(file|dir|server)/",
-          "group": "3_transfer@2"
+          "group": "7_transfer@2"
         },
         {
           "command": "iremote.remote.compareWithLocal",
           "when": "view == iremote.remoteHost && viewItem =~ /^remote-file.*mapped/",
-          "group": "4_compare@1"
+          "group": "8_compare@1"
         },
         {
           "command": "iremote.remote.syncWithLocal",
           "when": "view == iremote.remoteHost && viewItem =~ /^remote-(dir|server).*mapped/",
-          "group": "4_compare@2"
+          "group": "8_compare@2"
         },
         {
           "command": "iremote.remote.rename",
           "when": "view == iremote.remoteHost && viewItem =~ /^remote-(file|dir)/",
-          "group": "5_edit@1"
+          "group": "2_edit@1"
         },
         {
           "command": "iremote.remote.delete",
           "when": "view == iremote.remoteHost && viewItem =~ /^remote-(file|dir)/",
-          "group": "5_edit@2"
+          "group": "2_edit@2"
         },
         {
           "command": "iremote.remote.chmod",
           "when": "view == iremote.remoteHost && viewItem =~ /^remote-(file|dir).*chmod/",
-          "group": "5_edit@3"
+          "group": "1_permissions@1"
         },
         {
           "command": "iremote.remote.copyPath",
           "when": "view == iremote.remoteHost && viewItem =~ /^remote-/",
-          "group": "6_copy@1"
+          "group": "5_copy@1"
         },
         {
           "command": "iremote.remote.copyWebUrl",
           "when": "view == iremote.remoteHost && viewItem =~ /^remote-.*web/",
-          "group": "6_copy@2"
+          "group": "5_copy@2"
         },
         {
           "command": "iremote.remote.openInBrowser",
           "when": "view == iremote.remoteHost && viewItem =~ /^remote-.*web/",
-          "group": "6_copy@3"
+          "group": "5_copy@3"
         },
         {
           "command": "iremote.remote.revealLocal",
           "when": "view == iremote.remoteHost && viewItem =~ /^remote-.*mapped/",
-          "group": "7_local@1"
+          "group": "9_deploy@2"
         },
         {
           "command": "iremote.remote.mountWorkspace",
           "when": "view == iremote.remoteHost && viewItem =~ /^remote-(dir|server)/",
-          "group": "7_local@2"
+          "group": "9_deploy@3"
         },
         {
           "command": "iremote.remote.refresh",
           "when": "view == iremote.remoteHost && viewItem =~ /^remote-(dir|server)/",
-          "group": "8_refresh@1"
+          "group": "9z_refresh@1"
         },
         {
           "command": "iremote.remote.openSshSession",
           "when": "view == iremote.remoteHost && viewItem =~ /^remote-(server|dir|file).*ssh/",
-          "group": "1_open@3"
+          "group": "4_open@3"
         },
         {
           "command": "iremote.remote.excludePath",
           "when": "view == iremote.remoteHost && viewItem =~ /excludable/",
-          "group": "7_deploy@1"
+          "group": "9_deploy@1"
         },
         {
           "command": "iremote.remote.includePath",
           "when": "view == iremote.remoteHost && viewItem =~ /excludedPath/",
-          "group": "7_deploy@1"
+          "group": "9_deploy@1"
         },
         {
           "command": "iremote.remote.cut",
           "when": "view == iremote.remoteHost && viewItem =~ /^remote-(file|dir)/",
-          "group": "5_cutcopypaste@1"
+          "group": "3_clipboard@1"
         },
         {
           "command": "iremote.remote.copy",
           "when": "view == iremote.remoteHost && viewItem =~ /^remote-(file|dir)/",
-          "group": "5_cutcopypaste@2"
+          "group": "3_clipboard@2"
         },
         {
           "command": "iremote.remote.paste",
           "when": "view == iremote.remoteHost && viewItem =~ /^remote-(dir|server)/ && iremote.remoteClipboard",
-          "group": "5_cutcopypaste@3"
+          "group": "3_clipboard@3"
         },
         {
           "command": "iremote.remote.duplicate",
           "when": "view == iremote.remoteHost && viewItem =~ /^remote-(file|dir)/",
-          "group": "5_cutcopypaste@4"
+          "group": "3_clipboard@4"
+        },
+        {
+          "submenu": "iremote.remote.new",
+          "when": "view == iremote.remoteHost && viewItem =~ /^remote-(dir|server)/",
+          "group": "0_new@1"
         }
       ],
       "editor/title": [
@@ -754,6 +859,10 @@
       {
         "id": "iremote.deployment",
         "label": "Deployment"
+      },
+      {
+        "id": "iremote.remote.new",
+        "label": "New"
       }
     ],
     "configuration": {
@@ -791,6 +900,21 @@
           "type": "boolean",
           "default": true,
           "description": "Show dot-files in the Remote Host view."
+        },
+        "iremote.remoteHost.showSize": {
+          "type": "boolean",
+          "default": false,
+          "description": "Show file sizes next to the names in the Remote Host view (PhpStorm's Show Size)."
+        },
+        "iremote.remoteHost.showDate": {
+          "type": "boolean",
+          "default": false,
+          "description": "Show modification dates next to the names in the Remote Host view (PhpStorm's Show Date)."
+        },
+        "iremote.remoteHost.showPermissions": {
+          "type": "boolean",
+          "default": false,
+          "description": "Show Unix permissions (e.g. `rw-r--r--`) next to the names in the Remote Host view (PhpStorm's Show Permissions). Not reported by WebDAV servers."
         },
         "iremote.connection.timeoutSeconds": {
           "type": "number",
@@ -873,6 +997,23 @@
         "command": "iremote.remote.paste",
         "key": "ctrl+v",
         "mac": "cmd+v",
+        "when": "focusedView == iremote.remoteHost && !inputFocus"
+      },
+      {
+        "command": "iremote.remote.rename",
+        "key": "shift+f6",
+        "when": "focusedView == iremote.remoteHost && !inputFocus"
+      },
+      {
+        "command": "iremote.remote.delete",
+        "key": "delete",
+        "mac": "cmd+backspace",
+        "when": "focusedView == iremote.remoteHost && !inputFocus"
+      },
+      {
+        "command": "iremote.remote.copyPath",
+        "key": "ctrl+shift+c",
+        "mac": "cmd+shift+c",
         "when": "focusedView == iremote.remoteHost && !inputFocus"
       }
     ]

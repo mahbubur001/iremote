@@ -1,5 +1,18 @@
 # Changelog
 
+## 1.4.0
+
+- **Show Size / Show Date / Show Permissions** in the Remote Host **…** menu, like PhpStorm: each adds a column after
+  the names (`12.3 KB  2026-11-08 14:02  rw-r--r--`). Settings `iremote.remoteHost.showSize`, `showDate`,
+  `showPermissions` (off by default). The tooltip also shows permissions as `rw-r--r-- (644)`.
+- **Change Permissions…** opens PhpStorm's dialog: an R / W / X × Owner / Group / Others grid (the row and column
+  buttons toggle a whole line) kept in step with an **Octal** field, plus "Apply to everything inside folders" for
+  folders. It opens like Deployment Settings (`iremote.settings.openIn`).
+- The Remote Host context menu follows PhpStorm's order: **New ▸ File / Directory** (folders and the server root),
+  Change Permissions…, Rename… / Delete…, Cut / Copy / Paste,
+  Edit Remote File, Copy Absolute Path (renamed from Copy Remote Path), then the rest. New shortcuts in Remote Host:
+  Shift+F6 Rename, Delete (⌘⌫ on macOS), Ctrl+Shift+C (⇧⌘C) Copy Absolute Path.
+
 ## 1.3.0
 
 - **Overwrite up-to-date files** now works like PhpStorm: with it off (the default), Upload and Download skip files that

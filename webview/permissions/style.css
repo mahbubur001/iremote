@@ -1,0 +1,75 @@
+@import '../shared/base.css';
+
+/* A compact dialog centered in whatever hosts it (modal editor popup, floating window or editor tab). */
+#app {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 100%;
+}
+
+.dialog {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  padding: 16px 20px;
+}
+
+.dialog h1 {
+  margin: 0;
+  font-size: 1.05em;
+  font-weight: 600;
+  text-align: center;
+  overflow-wrap: anywhere;
+}
+
+.grid {
+  display: grid;
+  grid-template-columns: auto repeat(3, 64px);
+  gap: 10px 12px;
+  align-items: center;
+}
+
+.grid .button.header {
+  min-width: 0;
+  padding: 3px 10px;
+}
+
+.grid .cell {
+  display: flex;
+  justify-content: center;
+}
+
+.grid input[type='checkbox'] {
+  width: 16px;
+  height: 16px;
+  margin: 0;
+}
+
+.octal {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 10px;
+}
+
+.octal input {
+  width: calc(3 * 64px + 2 * 12px);
+  font-family: var(--vscode-editor-font-family);
+}
+
+.recursive {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+.actions .button {
+  min-width: 72px;
+}

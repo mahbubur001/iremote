@@ -8,6 +8,7 @@ import { remoteUri } from '../fs/uri';
 import { isDirStat, nodePath, type RemoteNode } from '../views/RemoteHostTree';
 import { adHocTarget, guarded, remoteBasename, reportResult } from './helpers';
 import { SyncPanel } from '../webviews/SyncPanel';
+import { PermissionsPanel } from '../webviews/PermissionsPanel';
 
 type EntryNode = Extract<RemoteNode, { kind: 'entry' }>;
 type PathNode = Exclude<RemoteNode, { kind: 'error' }>;
@@ -157,6 +158,16 @@ export const registerRemoteCommands = (s: Services): vscode.Disposable[] => {
     vscode.commands.registerCommand('iremote.remote.collapseAll', () =>
       vscode.commands.executeCommand('workbench.actions.treeView.iremote.remoteHost.collapseAll'),
     ),
+
+    // PhpStorm's Show Size / Show Date / Show Permissions view options. VS Code menus cannot show a check mark for an
+    // extension command, so each option has an "on" twin (titled with ✓) that the "…" menu shows while it is enabled.
+    ...(['Size', 'Date', 'Permissions'] as const).flatMap((what) => {
+      const toggle = () => toggleSetting(`remoteHost.show${what}`);
+      return [
+        vscode.commands.registerCommand(`iremote.remote.toggleShow${what}`, toggle),
+        vscode.commands.registerCommand(`iremote.remote.toggleShow${what}.on`, toggle),
+      ];
+    }),
 
     vscode.commands.registerCommand(
       'iremote.remote.open',
@@ -393,27 +404,22 @@ export const registerRemoteCommands = (s: Services): vscode.Disposable[] => {
       if (url) await vscode.env.openExternal(vscode.Uri.parse(url));
     }),
 
+    // New ▸ File / Directory in the Remote Host context menu (short titles, same actions).
+    vscode.commands.registerCommand('iremote.remote.newFile.menu', (...args: unknown[]) => vscode.commands.executeCommand('iremote.remote.newFile', ...args)),
+    vscode.commands.registerCommand('iremote.remote.newFolder.menu', (...args: unknown[]) => vscode.commands.executeCommand('iremote.remote.newFolder', ...args)),
+
+    PermissionsPanel.register(s.context),
     vscode.commands.registerCommand(
       'iremote.remote.chmod',
       guarded('Change permissions', async (node?: RemoteNode, nodes?: RemoteNode[]) => {
         const items = selection(node, nodes).filter((n): n is EntryNode => n.kind === 'entry');
         if (items.length === 0) return;
-        const current = items[0].stat.mode;
-        const value = await vscode.window.showInputBox({
-          prompt: `Permissions (octal) for ${items.length === 1 ? items[0].path : `${items.length} items`}`,
-          value: current !== undefined ? current.toString(8).padStart(3, '0') : '644',
-          validateInput: (v) => (/^[0-7]{3,4}$/.test(v.trim()) ? undefined : 'Enter an octal mode such as 644 or 0755'),
-        });
-        if (!value) return;
-        const mode = parseInt(value.trim(), 8);
-        let recursive = false;
-        if (items.some((i) => isDirStat(i.stat))) {
-          const scope = await vscode.window.showQuickPick(['Only the selected items', 'Selected items and everything inside folders'], {
-            placeHolder: 'Apply to…',
-          });
-          if (!scope) return;
-          recursive = scope.startsWith('Selected items and');
-        }
+        const first = items[0];
+        const title =
+          items.length === 1 ? `${isDirStat(first.stat) ? 'Folder' : 'File'} '${posix.basename(first.path)}' Permissions` : `Permissions of ${items.length} Items`;
+        const choice = await PermissionsPanel.ask(s.context, { title, mode: first.stat.mode, hasDirs: items.some((i) => isDirStat(i.stat)) });
+        if (!choice) return;
+        const { mode, recursive } = choice;
         for (const item of items) {
           const target = config.target(item.server);
           await deployer.chmod(target, item.path, mode);
@@ -447,3 +453,11 @@ export const registerRemoteCommands = (s: Services): vscode.Disposable[] => {
     ),
   ];
 };
+
+/** Flips a boolean iremote.* setting in workspace settings when it is set there, otherwise in user settings. */
+async function toggleSetting(key: string): Promise<void> {
+  const cfg = vscode.workspace.getConfiguration('iremote');
+  const info = cfg.inspect<boolean>(key);
+  const target = info?.workspaceValue !== undefined ? vscode.ConfigurationTarget.Workspace : vscode.ConfigurationTarget.Global;
+  await cfg.update(key, !cfg.get<boolean>(key, false), target);
+}

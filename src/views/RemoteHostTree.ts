@@ -5,6 +5,7 @@ import type { ServerManager } from '../core/ServerManager';
 import { SERVER_TYPE_LABELS } from '../config/schema';
 import { errorMessage, type RemoteEntry, type RemoteStat } from '../protocol/types';
 import { remoteUri } from '../fs/uri';
+import { entryDescription, formatPermissions, type DetailOptions } from './entryDetails';
 
 export type RemoteNode =
   | { kind: 'server'; server: ResolvedServer }
@@ -88,6 +89,12 @@ export class RemoteHostTree implements vscode.TreeDataProvider<RemoteNode>, vsco
     this.emitter.fire(node);
   }
 
+  /** View options from the "…" menu (Show Size / Show Date / Show Permissions), stored as settings. */
+  private detailOptions(): DetailOptions {
+    const cfg = vscode.workspace.getConfiguration('iremote.remoteHost');
+    return { size: cfg.get('showSize', false), date: cfg.get('showDate', false), permissions: cfg.get('showPermissions', false) };
+  }
+
   getTreeItem(node: RemoteNode): vscode.TreeItem {
     if (node.kind === 'server') {
       const { server } = node;
@@ -135,22 +142,17 @@ export class RemoteHostTree implements vscode.TreeDataProvider<RemoteNode>, vsco
     ]
       .filter(Boolean)
       .join(';');
-    const mtime = stat.mtime ? new Date(stat.mtime).toLocaleString() : 'unknown';
     const lines = [
       `\`${path}\``,
       dir ? '' : `Size: ${stat.size.toLocaleString()} bytes`,
-      `Modified: ${mtime}`,
-      stat.mode !== undefined ? `Permissions: ${stat.mode.toString(8).padStart(3, '0')}` : '',
+      `Modified: ${stat.mtime ? new Date(stat.mtime).toLocaleString() : 'unknown'}`,
+      stat.mode !== undefined ? `Permissions: ${formatPermissions(stat)} (${(stat.mode & 0o7777).toString(8).padStart(3, '0')})` : '',
       stat.type === 'symlink' ? 'Symbolic link' : '',
       mapped ? `Local: \`${local}\`` : excluded ? 'Excluded from deployment' : 'Not mapped to a local path',
     ];
     item.tooltip = new vscode.MarkdownString(lines.filter(Boolean).join('\n\n'));
-    if (!dir) {
-      item.description = stat.type === 'symlink' ? '→ link' : undefined;
-      item.command = { command: 'iremote.remote.open', title: 'Open', arguments: [node] };
-    } else if (stat.type === 'symlink') {
-      item.description = '→ link';
-    }
+    item.description = entryDescription(stat, dir, this.detailOptions()) || undefined;
+    if (!dir) item.command = { command: 'iremote.remote.open', title: 'Open', arguments: [node] };
     return item;
   }
 

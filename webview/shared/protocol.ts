@@ -140,3 +140,18 @@ export type SyncToHost =
   | { type: 'diff'; id: number }
   | { type: 'open'; id: number; side: 'local' | 'remote' }
   | { type: 'run'; items: { id: number; action: SyncAction }[] };
+
+// ---- Change Permissions dialog ----
+
+export interface PermissionsInit {
+  /** Dialog heading, e.g. "File '.bash_history' Permissions". */
+  title: string;
+  /** Current Unix mode (permission bits) of the first selected item, when the server reports it. */
+  mode?: number;
+  /** Some selected item is a folder: offer applying the mode to everything inside. */
+  hasDirs: boolean;
+}
+
+export type PermissionsToWebview = { type: 'init' } & PermissionsInit;
+
+export type PermissionsToHost = { type: 'ready' } | { type: 'cancel' } | { type: 'ok'; mode: number; recursive: boolean };

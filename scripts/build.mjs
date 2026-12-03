@@ -41,7 +41,7 @@ const nvim = {
 
 const webviews = {
   ...common,
-  entryPoints: { settings: 'webview/settings/main.ts', sync: 'webview/sync/main.ts' },
+  entryPoints: { settings: 'webview/settings/main.ts', sync: 'webview/sync/main.ts', permissions: 'webview/permissions/main.ts' },
   outdir: 'dist/webview',
   platform: 'browser',
   format: 'iife',
