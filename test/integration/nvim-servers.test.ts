@@ -90,7 +90,7 @@ for (const c of CASES) {
         return choices.find((x) => x === 'Trust Once' || x === 'Accept Once' || x === 'Not Now') ?? null;
       },
     };
-    const { child, client } = startServer(answers);
+    const { child, client } = startServer(answers, base);
     try {
       await client.call('initialize', { stateDir: join(base, 'state'), globalServersFile: join(base, 'none.json') });
 

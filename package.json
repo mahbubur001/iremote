@@ -2,7 +2,7 @@
   "name": "iremote",
   "displayName": "iRemote — Deployment & Remote Host",
   "description": "PhpStorm-style deployment for VS Code: SFTP, FTP, FTPS, WebDAV and local servers with path mappings, auto-upload, Remote Host browser, direct remote editing, sync and compare.",
-  "version": "1.2.6",
+  "version": "1.2.7",
   "publisher": "itemcoder",
   "license": "MIT",
   "repository": {
@@ -761,17 +761,17 @@
     "@vscode/codicons": "^0.0.46-24",
     "@vscode/test-cli": "^0.0.15",
     "@vscode/test-electron": "^3.1.0",
-    "@vscode/vsce": "^4.1.0",
+    "@vscode/vsce": "^4.1.1",
     "esbuild": "^0.28.2",
-    "eslint": "^10.14.0",
+    "eslint": "^10.16.0",
     "typescript": "~6.0",
-    "typescript-eslint": "^8.72.1"
+    "typescript-eslint": "^8.74.0"
   },
   "dependencies": {
-    "basic-ftp": "^6.2.5",
+    "basic-ftp": "^6.2.6",
     "fast-xml-parser": "^5.12.1",
     "minimatch": "^11.0.10",
-    "ssh-config": "^5.3.0",
+    "ssh-config": "^5.3.1",
     "ssh2": "^1.17.0",
     "webdav": "^5.11.0"
   },

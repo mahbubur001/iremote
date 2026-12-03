@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.2.7
+
+- Dependencies: `basic-ftp` 6.2.6, `ssh-config` 5.3.1; development tools (`@vscode/vsce`, `eslint`,
+  `typescript-eslint`) updated.
+- Tests: the Neovim SSH integration test runs with its own home folder, so a stale `~/.ssh/known_hosts` entry for a
+  test container no longer fails it.
+
 ## 1.2.6
 
 - Fixed (Windows): saving to a `local` server with backslash paths (`C:\site\index.php`) failed because the

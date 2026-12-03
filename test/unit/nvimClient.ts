@@ -51,9 +51,13 @@ export class Client {
   }
 }
 
-/** Spawns the bundled server (out-test/nvim/iremote.js, built by scripts/build-tests.mjs). */
-export const startServer = (answers: Answers = {}) => {
-  const child = spawn(process.execPath, [join(__dirname, '..', 'nvim', 'iremote.js')], { stdio: ['pipe', 'pipe', 'pipe'] });
+/**
+ * Spawns the bundled server (out-test/nvim/iremote.js, built by scripts/build-tests.mjs). `home` isolates it from the
+ * developer's ~/.ssh (known_hosts, config), so a stale key for a test container cannot fail the run.
+ */
+export const startServer = (answers: Answers = {}, home?: string) => {
+  const env = home ? { ...process.env, HOME: home, USERPROFILE: home } : process.env;
+  const child = spawn(process.execPath, [join(__dirname, '..', 'nvim', 'iremote.js')], { stdio: ['pipe', 'pipe', 'pipe'], env });
   return { child, client: new Client(child, answers) };
 };
 
