@@ -13,6 +13,13 @@ export type RemoteNode =
   | { kind: 'error'; server: ResolvedServer; path: string; message: string };
 
 const SELECTED_KEY = 'iremote.remoteHost.selectedServer';
+/** Show Size / Show Date / Show Permissions: view state (like PhpStorm), synced with Settings Sync. */
+const DETAILS_KEY = 'iremote.remoteHost.details';
+const DETAIL_CONTEXT: Record<keyof DetailOptions, string> = {
+  size: 'iremote.remoteHost.showSize',
+  date: 'iremote.remoteHost.showDate',
+  permissions: 'iremote.remoteHost.showPermissions',
+};
 const TREE_MIME = 'application/vnd.code.tree.iremote.remotehost';
 
 export interface TreeHandlers {
@@ -53,6 +60,8 @@ export class RemoteHostTree implements vscode.TreeDataProvider<RemoteNode>, vsco
       vscode.workspace.onDidChangeConfiguration((e) => e.affectsConfiguration('iremote.remoteHost') && this.refresh()),
     );
     this.updateMessage();
+    context.globalState.setKeysForSync([DETAILS_KEY]);
+    this.updateDetailContext();
   }
 
   /** Drag-and-drop actions are supplied by the command layer, which owns the transfer logic. */
@@ -89,10 +98,35 @@ export class RemoteHostTree implements vscode.TreeDataProvider<RemoteNode>, vsco
     this.emitter.fire(node);
   }
 
-  /** View options from the "…" menu (Show Size / Show Date / Show Permissions), stored as settings. */
-  private detailOptions(): DetailOptions {
-    const cfg = vscode.workspace.getConfiguration('iremote.remoteHost');
-    return { size: cfg.get('showSize', false), date: cfg.get('showDate', false), permissions: cfg.get('showPermissions', false) };
+  /**
+   * View options from the "…" menu. Kept in globalState rather than settings: an extension updated in place (without a
+   * window reload) runs its new commands before VS Code registers its new settings, so writing a setting could fail.
+   * 1.4.0 used settings; their values seed the state once.
+   */
+  detailOptions(): DetailOptions {
+    const stored = this.context.globalState.get<Partial<DetailOptions>>(DETAILS_KEY);
+    const legacy = vscode.workspace.getConfiguration('iremote.remoteHost');
+    return {
+      size: stored?.size ?? legacy.get('showSize', false),
+      date: stored?.date ?? legacy.get('showDate', false),
+      permissions: stored?.permissions ?? legacy.get('showPermissions', false),
+    };
+  }
+
+  async toggleDetail(which: keyof DetailOptions): Promise<void> {
+    const opts = this.detailOptions();
+    opts[which] = !opts[which];
+    await this.context.globalState.update(DETAILS_KEY, opts);
+    this.updateDetailContext();
+    this.emitter.fire(undefined);
+  }
+
+  /** Context keys the "…" menu uses to show "✓ Show …" for the enabled options. */
+  private updateDetailContext(): void {
+    const opts = this.detailOptions();
+    for (const key of Object.keys(DETAIL_CONTEXT) as (keyof DetailOptions)[]) {
+      void vscode.commands.executeCommand('setContext', DETAIL_CONTEXT[key], opts[key]);
+    }
   }
 
   getTreeItem(node: RemoteNode): vscode.TreeItem {

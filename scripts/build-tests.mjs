@@ -2,7 +2,7 @@ import * as esbuild from 'esbuild';
 import { readdirSync } from 'node:fs';
 import { join } from 'node:path';
 
-const entries = ['unit', 'integration', 'e2e'].flatMap((dir) => {
+const entries = ['unit', 'integration', 'e2e', 'e2e-local'].flatMap((dir) => {
   try {
     return readdirSync(join('test', dir))
       .filter((f) => f.endsWith('.test.ts'))

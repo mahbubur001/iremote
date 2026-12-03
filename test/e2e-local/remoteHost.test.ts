@@ -1,0 +1,86 @@
+import * as assert from 'node:assert/strict';
+import { statSync } from 'node:fs';
+import * as vscode from 'vscode';
+import type { TestApi } from '../../src/extension';
+import type { RemoteNode } from '../../src/views/RemoteHostTree';
+
+const serverRoot = process.env.IREMOTE_E2E_LOCAL_ROOT ?? '';
+const posixPerms = process.platform !== 'win32';
+
+/** Polls until the predicate holds (tree refreshes and dialogs open asynchronously). */
+const eventually = async <T>(fn: () => T | Promise<T>, ok: (v: T) => boolean, timeoutMs = 10_000): Promise<T> => {
+  const start = Date.now();
+  let last: T | undefined;
+  while (Date.now() - start < timeoutMs) {
+    last = await fn();
+    if (ok(last)) return last;
+    await new Promise((r) => setTimeout(r, 100));
+  }
+  throw new Error(`Condition not met in ${timeoutMs} ms (last: ${JSON.stringify(last)})`);
+};
+
+describe('Remote Host (local server)', () => {
+  let api: TestApi;
+
+  const entries = async (): Promise<RemoteNode[]> => {
+    const [server] = await api.remoteHost.getChildren();
+    assert.ok(server, 'the Remote Host shows the server');
+    return api.remoteHost.getChildren(server);
+  };
+  const entry = async (name: string): Promise<RemoteNode> => {
+    const found = (await entries()).find((n) => n.kind === 'entry' && n.path.endsWith(`/${name}`));
+    assert.ok(found, `${name} is listed`);
+    return found;
+  };
+  const description = async (name: string) => api.remoteHost.getTreeItem(await entry(name)).description;
+
+  before(async () => {
+    const ext = vscode.extensions.getExtension<TestApi | undefined>('itemcoder.iremote');
+    assert.ok(ext, 'extension is installed');
+    const exported = await ext.activate();
+    assert.ok(exported, 'the test API is exported in test mode');
+    api = exported;
+  });
+
+  it('shows no columns until a view option is enabled', async () => {
+    assert.equal(await description('two-kb.txt'), undefined);
+    assert.equal(await description('dir'), undefined);
+  });
+
+  it('Show Size / Show Date / Show Permissions toggle the columns', async () => {
+    await vscode.commands.executeCommand('iremote.remote.toggleShowSize');
+    assert.equal(await description('two-kb.txt'), '2.0 KB');
+    assert.equal(await description('dir'), undefined, 'no size for folders');
+
+    await vscode.commands.executeCommand('iremote.remote.toggleShowDate');
+    assert.match(String(await description('two-kb.txt')), /^2\.0 KB {2}\d{4}-\d\d-\d\d \d\d:\d\d$/);
+
+    await vscode.commands.executeCommand('iremote.remote.toggleShowPermissions');
+    if (posixPerms) {
+      assert.match(String(await description('two-kb.txt')), /^2\.0 KB {2}\d{4}-\d\d-\d\d \d\d:\d\d {2}rw-r-----$/);
+      assert.match(String(await description('dir')), /^\d{4}-\d\d-\d\d \d\d:\d\d {2}rwxr-x---$/);
+    }
+
+    // The "✓ Show …" twins shown while an option is on turn it off again.
+    await vscode.commands.executeCommand('iremote.remote.toggleShowSize.on');
+    await vscode.commands.executeCommand('iremote.remote.toggleShowDate.on');
+    await vscode.commands.executeCommand('iremote.remote.toggleShowPermissions.on');
+    assert.equal(await description('two-kb.txt'), undefined);
+  });
+
+  it('Change Permissions… opens the permissions dialog and changes nothing when it is closed', async () => {
+    const node = await entry('two-kb.txt');
+    const done = vscode.commands.executeCommand('iremote.remote.chmod', node);
+    const isDialog = (t: vscode.Tab) =>
+      (t.input instanceof vscode.TabInputCustom && t.input.viewType === 'iremote.permissions') ||
+      (t.input instanceof vscode.TabInputWebview && t.input.viewType.includes('iremote.permissions'));
+    const tab = await eventually(
+      () => vscode.window.tabGroups.all.flatMap((g) => g.tabs).find(isDialog),
+      (t) => !!t,
+    );
+    assert.equal(tab?.label, "File 'two-kb.txt' Permissions");
+    await vscode.window.tabGroups.close(tab!);
+    await done;
+    if (posixPerms) assert.equal(statSync(`${serverRoot}/two-kb.txt`).mode & 0o777, 0o640);
+  });
+});

@@ -1,10 +1,18 @@
 # Changelog
 
+## 1.4.1
+
+- Fix: **Show Size / Show Date / Show Permissions** failed with "Unable to write to User Settings because
+  iremote.remoteHost.showSize is not a registered configuration" when VS Code had updated iRemote without reloading
+  the window. The options are now Remote Host view state (synced with Settings Sync) instead of settings; values set
+  in 1.4.0's `iremote.remoteHost.show*` settings are carried over.
+- New `npm run test:e2e:local`: end-to-end tests in VS Code against a local-folder server (no Docker) for the view
+  options and the Change Permissions dialog.
+
 ## 1.4.0
 
 - **Show Size / Show Date / Show Permissions** in the Remote Host **…** menu, like PhpStorm: each adds a column after
-  the names (`12.3 KB  2026-11-08 14:02  rw-r--r--`). Settings `iremote.remoteHost.showSize`, `showDate`,
-  `showPermissions` (off by default). The tooltip also shows permissions as `rw-r--r-- (644)`.
+  the names (`12.3 KB  2026-11-08 14:02  rw-r--r--`), off by default. The tooltip also shows permissions as `rw-r--r-- (644)`.
 - **Change Permissions…** opens PhpStorm's dialog: an R / W / X × Owner / Group / Others grid (the row and column
   buttons toggle a whole line) kept in step with an **Octal** field, plus "Apply to everything inside folders" for
   folders. It opens like Deployment Settings (`iremote.settings.openIn`).

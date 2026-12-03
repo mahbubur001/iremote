@@ -2,7 +2,7 @@
   "name": "iremote",
   "displayName": "iRemote — Deployment & Remote Host",
   "description": "PhpStorm-style deployment for VS Code: SFTP, FTP, FTPS, WebDAV and local servers with path mappings, auto-upload, Remote Host browser, direct remote editing, sync and compare.",
-  "version": "1.4.0",
+  "version": "1.4.1",
   "publisher": "itemcoder",
   "license": "MIT",
   "repository": {
@@ -671,32 +671,32 @@
         },
         {
           "command": "iremote.remote.toggleShowSize",
-          "when": "view == iremote.remoteHost && !config.iremote.remoteHost.showSize",
+          "when": "view == iremote.remoteHost && !iremote.remoteHost.showSize",
           "group": "0_view@1"
         },
         {
           "command": "iremote.remote.toggleShowSize.on",
-          "when": "view == iremote.remoteHost && config.iremote.remoteHost.showSize",
+          "when": "view == iremote.remoteHost && iremote.remoteHost.showSize",
           "group": "0_view@1"
         },
         {
           "command": "iremote.remote.toggleShowDate",
-          "when": "view == iremote.remoteHost && !config.iremote.remoteHost.showDate",
+          "when": "view == iremote.remoteHost && !iremote.remoteHost.showDate",
           "group": "0_view@2"
         },
         {
           "command": "iremote.remote.toggleShowDate.on",
-          "when": "view == iremote.remoteHost && config.iremote.remoteHost.showDate",
+          "when": "view == iremote.remoteHost && iremote.remoteHost.showDate",
           "group": "0_view@2"
         },
         {
           "command": "iremote.remote.toggleShowPermissions",
-          "when": "view == iremote.remoteHost && !config.iremote.remoteHost.showPermissions",
+          "when": "view == iremote.remoteHost && !iremote.remoteHost.showPermissions",
           "group": "0_view@3"
         },
         {
           "command": "iremote.remote.toggleShowPermissions.on",
-          "when": "view == iremote.remoteHost && config.iremote.remoteHost.showPermissions",
+          "when": "view == iremote.remoteHost && iremote.remoteHost.showPermissions",
           "group": "0_view@3"
         },
         {
@@ -901,21 +901,6 @@
           "default": true,
           "description": "Show dot-files in the Remote Host view."
         },
-        "iremote.remoteHost.showSize": {
-          "type": "boolean",
-          "default": false,
-          "description": "Show file sizes next to the names in the Remote Host view (PhpStorm's Show Size)."
-        },
-        "iremote.remoteHost.showDate": {
-          "type": "boolean",
-          "default": false,
-          "description": "Show modification dates next to the names in the Remote Host view (PhpStorm's Show Date)."
-        },
-        "iremote.remoteHost.showPermissions": {
-          "type": "boolean",
-          "default": false,
-          "description": "Show Unix permissions (e.g. `rw-r--r--`) next to the names in the Remote Host view (PhpStorm's Show Permissions). Not reported by WebDAV servers."
-        },
         "iremote.connection.timeoutSeconds": {
           "type": "number",
           "default": 20,
@@ -1029,6 +1014,7 @@
     "test:servers:up": "node scripts/test-fixtures.mjs && docker compose -f test/docker-compose.yml up -d",
     "test:servers:down": "docker compose -f test/docker-compose.yml down -v",
     "test:e2e": "node scripts/build.mjs && node scripts/build-tests.mjs && vscode-test",
+    "test:e2e:local": "node scripts/build.mjs && node scripts/build-tests.mjs && vscode-test --label local",
     "test": "npm run typecheck && npm run test:unit",
     "package": "vsce package --no-dependencies"
   },

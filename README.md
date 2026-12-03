@@ -98,7 +98,6 @@ Settings are stored in `.vscode/iremote.json` (validated by a JSON schema). Exam
 | `iremote.settings.openIn` | `popup` | Open Deployment Settings as a popup over the window (`popup`, VS Code's modal editor; falls back to `window` when `workbench.editor.useModal` is `off`), in its own floating window (`window`) or as an editor tab (`editor`). |
 | `iremote.remoteHost.openBehavior` | `remote` | Open files from Remote Host directly on the server, or the local mapped copy when it exists. |
 | `iremote.remoteHost.showHiddenFiles` | `true` | Show dot-files in Remote Host. |
-| `iremote.remoteHost.showSize` / `showDate` / `showPermissions` | `false` | Show size, modification date and permissions (`rw-r--r--`) after each name in Remote Host; also toggled from the view's **…** menu, like PhpStorm. |
 | `iremote.ssh.knownHostsFiles` | `[]` | Extra known_hosts files (like OpenSSH `UserKnownHostsFile`); `~/.ssh/known_hosts` is always used. |
 | `iremote.connection.timeoutSeconds` | `20` | Connection / command timeout. |
 | `iremote.connection.idleCloseSeconds` | `300` | Close idle connections after this time. |
@@ -125,6 +124,7 @@ npm run lint
 npm run test:servers:up  # Docker: SFTP, FTP/FTPS (ProFTPD), FTP (vsftpd), WebDAV
 npm run test:integration # protocol contract + deployer/sync tests against the containers
 npm run test:e2e         # end-to-end inside VS Code (needs the containers)
+npm run test:e2e:local   # end-to-end inside VS Code against a local-folder server (no Docker)
 npm run test:servers:down
 
 npm run package          # produce iremote-<version>.vsix

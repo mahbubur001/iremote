@@ -96,7 +96,12 @@ const reportProblems = (config: ConfigStore): void => {
     .then((c) => c && log.show());
 };
 
-export async function activate(context: vscode.ExtensionContext): Promise<void> {
+/** Handed to the extension's own end-to-end tests only (extensionMode Test), never to other extensions. */
+export interface TestApi {
+  remoteHost: RemoteHostTree;
+}
+
+export async function activate(context: vscode.ExtensionContext): Promise<TestApi | undefined> {
   const channel = vscode.window.createOutputChannel('iRemote', { log: true });
   context.subscriptions.push(channel);
   log.attach({
@@ -149,6 +154,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
   reportProblems(config);
 
   log.info(`iRemote activated (${config.allServers().length} server(s))`);
+  return context.extensionMode === vscode.ExtensionMode.Test ? { remoteHost: tree } : undefined;
 }
 
 export async function deactivate(): Promise<void> {
