@@ -31,11 +31,12 @@ const createConflictPrompt = (queue: TransferQueue) => {
   const ask = async (info: ConflictInfo): Promise<ConflictDecision> => {
     const name = basename(info.localPath);
     for (;;) {
+      const upload = info.direction === 'upload';
       const choice = await vscode.window.showWarningMessage(
-        `"${name}" on ${info.target.server.name} has changed.`,
+        upload ? `"${name}" on ${info.target.server.name} has changed.` : `Your local "${name}" has changes.`,
         {
           modal: true,
-          detail: `${info.reason}\n\nRemote: ${info.remotePath}\nModified: ${info.remote.mtime ? new Date(info.remote.mtime).toLocaleString() : 'unknown'}, ${info.remote.size} bytes\n\nUploading will overwrite the remote version.`,
+          detail: `${info.reason}\n\nRemote: ${info.remotePath}\nModified: ${info.remote.mtime ? new Date(info.remote.mtime).toLocaleString() : 'unknown'}, ${info.remote.size} bytes\n\n${upload ? 'Uploading will overwrite the remote version.' : 'Downloading will overwrite your local version.'}`,
         },
         'Overwrite',
         'Compare',
@@ -53,7 +54,7 @@ const createConflictPrompt = (queue: TransferQueue) => {
       if (choice === 'Overwrite') return 'overwrite';
       if (choice === 'Skip') return 'skip';
       void queue.cancel(info.target.server.id);
-      throw new RemoteError('Cancelled', 'Upload cancelled.');
+      throw new RemoteError('Cancelled', upload ? 'Upload cancelled.' : 'Download cancelled.');
     }
   };
   return (info: ConflictInfo): Promise<ConflictDecision> => {
@@ -61,6 +62,29 @@ const createConflictPrompt = (queue: TransferQueue) => {
     chain = next.catch(() => undefined);
     return next;
   };
+};
+
+/** Local deletions requested by a folder download ("Delete target items when source ones do not exist"). */
+const trashLocal = async (paths: string[], confirm: boolean): Promise<string[]> => {
+  if (confirm) {
+    const shown = paths.slice(0, 8).map((p) => vscode.workspace.asRelativePath(p)).join('\n');
+    const ok = await vscode.window.showWarningMessage(
+      `Move ${paths.length} local item(s) that no longer exist on the server to the trash?`,
+      { modal: true, detail: `${shown}${paths.length > 8 ? `\n… and ${paths.length - 8} more` : ''}` },
+      'Move to Trash',
+    );
+    if (!ok) return [];
+  }
+  const removed: string[] = [];
+  for (const p of paths) {
+    try {
+      await vscode.workspace.fs.delete(vscode.Uri.file(p), { recursive: true, useTrash: true });
+      removed.push(p);
+    } catch (e) {
+      log.error(`Moving ${p} to the trash failed`, e);
+    }
+  }
+  return removed;
 };
 
 const reportProblems = (config: ConfigStore): void => {
@@ -99,7 +123,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
   cache = new StateCache(vscode.Uri.joinPath(context.storageUri ?? context.globalStorageUri, 'sync-state.json').fsPath);
   await Promise.all([config.initialize(), cache.load()]);
 
-  const deployer = new Deployer(queue, cache, { onConflict: createConflictPrompt(queue), log: (m) => log.info(m) }, (id) => servers.poolById(id));
+  const deployer = new Deployer(queue, cache, { onConflict: createConflictPrompt(queue), log: (m) => log.info(m), trashLocal }, (id) => servers.poolById(id));
   const sync = new SyncEngine(deployer, cache);
   const fsProvider = new RemoteFileSystemProvider(servers, config);
   RemoteFileSystemProvider.register(context, fsProvider);

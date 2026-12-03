@@ -11,6 +11,23 @@
 - **Sync** no longer brings back files you deleted: a synchronized file deleted on one side and unchanged on the other
   is shown as "Deleted locally" / "Deleted remotely" and the delete is proposed for the other side.
 - New Marketplace icon matching the Remote Host icon.
+- **Prompt when overwriting or deleting local items** (new option, on): a download asks Overwrite / Compare / Skip
+  before replacing a local file changed since the last transfer; local deletions ask first.
+- **Delete target items when source ones do not exist** (new option, off): folder Upload deletes server files missing
+  locally, folder Download moves local files missing on the server to the trash; excluded paths are kept.
+- **Exclude Path / Include Path** in the Explorer / editor **Deployment** menu and in Remote Host (Neovim:
+  `:IRemote exclude|include`, `E` / `I` in Remote Host).
+- **Upload to…** has PhpStorm's shortcut: Ctrl+Alt+Shift+X (⌥⇧⌘X on macOS).
+- Remote Host: **Copy / Cut / Paste / Duplicate** (⌘C ⌘X ⌘V), also between servers; `cp` on the server when shell
+  commands are allowed. Dropping remote items on the editor opens them. Neovim: `y` / `x` / `p` / `C`.
+- **FTP active mode**: turn off "Passive mode" on an FTP / FTPS server (PORT / EPRT; only the server may connect back;
+  FTPS data connections are verified like in passive mode).
+- **Upload to Several Servers…** (multi-select, remembered per project; Neovim: `:IRemote upload a,b`).
+- **Use rsync** (new option): folder Upload / Download to SFTP servers with key / agent / `~/.ssh/config` login run the
+  system rsync over ssh; other servers transfer normally.
+- Neovim: SSH sessions (`:IRemote ssh`, `o` in Remote Host), Install Public Key (`:IRemote installkey`), server pickers
+  (`:IRemote uploadto|downloadfrom|compareon`), `:IRemote forget` for any server; the settings dialog edits global
+  servers, toggles "visible only for this project" (`V`), autodetects (`R`) and browses (`B`) the root path.
 
 ## 1.2.7
 

@@ -59,6 +59,36 @@ export const pickServer = async (config: ConfigStore, project: Project, placeHol
   return picked?.server;
 };
 
+/**
+ * Multi-select server picker ("Upload to Several Servers…"). The previous choice per project is preselected; only
+ * servers that map the selection are offered.
+ */
+export const pickServers = async (
+  config: ConfigStore,
+  project: Project,
+  memento: vscode.Memento,
+  placeHolder: string,
+  usable: (s: ResolvedServer) => boolean,
+): Promise<ResolvedServer[]> => {
+  const servers = config.servers(project).filter(usable);
+  if (servers.length === 0) {
+    void vscode.window.showWarningMessage(`No server of ${project.folder.name} maps the selection.`);
+    return [];
+  }
+  const key = `iremote.uploadGroup:${project.folder.uri.toString()}`;
+  const last = new Set(memento.get<string[]>(key) ?? []);
+  const items = servers.map((s) => ({
+    label: s.name,
+    description: `${SERVER_TYPE_LABELS[s.type]} · ${s.type === 'local' ? s.rootPath : s.host}`,
+    picked: last.has(s.id),
+    server: s,
+  }));
+  const picked = await vscode.window.showQuickPick(items, { placeHolder, canPickMany: true, matchOnDescription: true });
+  if (!picked?.length) return [];
+  await memento.update(key, picked.map((p) => p.server.id));
+  return picked.map((p) => p.server);
+};
+
 export const defaultOrPick = async (config: ConfigStore, project: Project, placeHolder: string): Promise<ResolvedServer | undefined> =>
   config.defaultServer(project) ?? pickServer(config, project, placeHolder);
 
@@ -67,7 +97,8 @@ export const reportResult = (verb: string, server: ResolvedServer, result: Trans
   const parts = [`${verb} ${result.transferred} file(s) ${verb === 'Uploaded' ? 'to' : 'from'} ${server.name}`];
   if (result.skipped) parts.push(`${result.skipped} skipped`);
   if (result.upToDate) parts.push(`${result.upToDate} already up to date`);
-  if (result.failed.length === 0 && result.transferred === 0 && result.skipped === 0 && result.upToDate > 0) {
+  if (result.deleted) parts.push(`${result.deleted} deleted (no longer in the source)`);
+  if (result.failed.length === 0 && result.transferred === 0 && result.skipped === 0 && result.deleted === 0 && result.upToDate > 0) {
     // An explicit transfer that did nothing must say why.
     const what = result.upToDate === 1 ? 'The file is' : `All ${result.upToDate} files are`;
     void vscode.window.showInformationMessage(

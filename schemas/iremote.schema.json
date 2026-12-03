@@ -50,7 +50,7 @@
         "jumpHost": { "type": "string", "description": "user@host:port of an SSH bastion." },
         "rootPath": { "type": "string" },
         "webUrl": { "type": "string" },
-        "passive": { "type": "boolean" },
+        "passive": { "type": "boolean", "description": "FTP passive mode (default true); false = active mode (PORT / EPRT)." },
         "allowUntrustedCertificate": { "type": "boolean" },
         "trustedCertificateFingerprint": { "type": "string" },
         "webdavAuth": { "enum": ["basic", "digest", "none"] },
@@ -79,6 +79,11 @@
         "excludeNames": { "type": "array", "items": { "type": "string" } },
         "confirmRemoteDelete": { "type": "boolean" },
         "overwriteUpToDate": { "type": "boolean" },
+        "confirmLocalOverwrite": { "type": "boolean", "description": "Ask before a download replaces local changes." },
+        "useRsync": { "type": "boolean", "description": "Folder Upload / Download to SFTP servers (key, agent or ~/.ssh/config login) run system rsync over ssh." },
+        "rsyncPath": { "type": "string", "description": "rsync executable (default \"rsync\")." },
+        "rsyncOptions": { "type": "string", "description": "rsync options (default \"-az\")." },
+        "deleteMissingTargets": { "type": "boolean", "description": "Folder Upload / Download delete target items whose source does not exist." },
         "notifyRemoteChanges": { "type": "boolean" },
         "concurrency": { "type": "integer", "minimum": 1, "maximum": 16 }
       }

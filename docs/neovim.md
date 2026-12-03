@@ -60,7 +60,7 @@ require("neo-tree").setup({
 |---|---|
 | `:IRemote` / `:IRemote menu` | Action menu (every command below, with the current server and mode) |
 | `:IRemote settings` | Deployment settings dialog |
-| `:IRemote upload [server-id]` | Upload to default server (current file, or the neo-tree node under the cursor — files and folders) |
+| `:IRemote upload [server-id[,server-id…]]` | Upload to default server (current file, or the neo-tree node under the cursor — files and folders); several ids upload to each |
 | `:IRemote download [server-id]` | Download from default server |
 | `:IRemote compare [server-id]` | Compare with Deployed Version — opens a diff tab (left: remote, read-only) |
 | `:IRemote server` | Pick the default server (written to `defaultServer`) |
@@ -71,7 +71,11 @@ require("neo-tree").setup({
 | `:IRemote transfers` | File Transfer view: live queue with progress and history (`x` cancel, `c` clear finished) |
 | `:IRemote log` | Transfer and connection log |
 | `:IRemote cancel` / `disconnect` / `reload` | Cancel transfers, close connections, re-read config |
-| `:IRemote forget` | Forget the default server's saved password and trusted host key |
+| `:IRemote forget [server-id\|?]` | Forget the saved password / passphrase and trusted host key (default server, the given one, or pick with `?`) |
+| `:IRemote uploadto` / `downloadfrom` / `compareon` | Upload to… / Download from… / Compare with Deployed Version on… another server (picker) |
+| `:IRemote ssh [server-id]` | SSH session in a terminal tab (system `ssh`: `~/.ssh/config`, agent and password prompts work as usual) |
+| `:IRemote installkey` | Install Public Key on SSH Host: appends a `~/.ssh/*.pub` key to the server's `authorized_keys`, checks the login; later sessions use it |
+| `:IRemote exclude [path]` / `include [path]` | Deployment › Exclude Path / Include Path on the default server |
 
 Automatic upload follows the project's options exactly like VS Code / PhpStorm:
 
@@ -98,12 +102,15 @@ Automatic upload follows the project's options exactly like VS Code / PhpStorm:
 | | `a` / `d` | Add / delete a mapping or excluded path |
 | | `h` | Back to the server list |
 | Both | `T` | Test connection (works on unsaved changes) |
+| Both | `V` | Visible only for this project on / off (moves the server to / from the global servers shared with VS Code) |
+| Details | `R` / `B` | Autodetect the root path (the login folder) / browse the server's folders for it |
 | | `<C-s>` | Save to `.vscode/iremote.json` (validated first; invalid settings are not written) |
 | | `q` / `<Esc>` | Close (asks to save unsaved changes) |
 
 The Connection tab shows the fields that apply to the server type (SFTP auth method, key file, jump host; FTP passive
-mode, encoding, certificate; WebDAV auth). Global servers from VS Code are listed too: their connection is edited in VS
-Code, their mappings and excluded paths per project here. A project without `.vscode/iremote.json` starts empty; saving
+mode, encoding, certificate; WebDAV auth). Global servers (shared with VS Code and other projects) are listed too and
+can be edited, added (`V` on a project server) and deleted; saving merges only those changes into VS Code's
+`servers.json`, so edits made in VS Code meanwhile are kept. Their mappings and excluded paths stay per project. A project without `.vscode/iremote.json` starts empty; saving
 creates the file.
 
 ## Remote Host
@@ -124,6 +131,10 @@ expand them. Size, modification time and permissions are shown on the right.
 | `=` | Compare with the mapped local file |
 | `c` | Change permissions (octal; folders can apply recursively) |
 | `gx`, `Y` | Open the web URL, copy the remote path |
+| `E` / `I` | Exclude Path / Include Path (excluded remote paths of the server) |
+| `y` / `x` / `p` | Copy / cut the node, paste into the folder under the cursor (asks before replacing; same folder = "name copy") |
+| `C` | Copy to an edited path (a duplicate by default) |
+| `o` | SSH session starting in this folder |
 | `.` / `<BS>` | Make this folder the root / go up |
 | `sv` | Show another server |
 | `R` | Refresh |

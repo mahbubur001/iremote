@@ -55,6 +55,11 @@ export const normalizeOptions = (v: unknown, errors: string[]): DeploymentOption
     excludeNames: Array.isArray(v.excludeNames) ? strList(v.excludeNames) : d.excludeNames,
     confirmRemoteDelete: bool(v.confirmRemoteDelete, d.confirmRemoteDelete),
     overwriteUpToDate: bool(v.overwriteUpToDate, d.overwriteUpToDate),
+    confirmLocalOverwrite: bool(v.confirmLocalOverwrite, d.confirmLocalOverwrite),
+    deleteMissingTargets: bool(v.deleteMissingTargets, d.deleteMissingTargets),
+    useRsync: bool(v.useRsync, d.useRsync),
+    rsyncPath: str(v.rsyncPath).trim() || d.rsyncPath,
+    rsyncOptions: typeof v.rsyncOptions === 'string' ? v.rsyncOptions.trim() : d.rsyncOptions,
     notifyRemoteChanges: bool(v.notifyRemoteChanges, d.notifyRemoteChanges),
     concurrency: concurrency !== undefined ? Math.min(16, Math.max(1, Math.round(concurrency))) : d.concurrency,
   };

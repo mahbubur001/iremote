@@ -5,7 +5,7 @@ import { PathMapper } from '../core/PathMapper';
 import type { DeploymentTarget } from '../core/Deployer';
 import type { ServerSource } from '../core/ServerManager';
 import { normalizeGlobalConfig, normalizeProjectConfig, toJson } from '../config/normalize';
-import type { GlobalConfigFile, ProjectConfigFile, ServerConfig } from '../config/schema';
+import type { GlobalConfigFile, GlobalServer, ProjectConfigFile, ServerConfig } from '../config/schema';
 import { Emitter } from '../util/emitter';
 
 export const CONFIG_RELATIVE_PATH = join('.vscode', 'iremote.json');
@@ -186,17 +186,20 @@ export class NvimConfig implements ServerSource {
     await this.saveProject(project, { ...project.config, options: { ...project.config.options, autoUpload: mode } });
   }
 
+  /** Edits the global servers as they are on disk now (VS Code may have changed the file since it was loaded). */
+  async updateGlobal(edit: (servers: GlobalServer[]) => GlobalServer[]): Promise<void> {
+    const { raw, exists, error } = await readJson(this.globalServersFile);
+    if (error) throw new Error(error);
+    const onDisk = exists ? normalizeGlobalConfig(raw).servers : [];
+    await writeJson(this.globalServersFile, toJson(normalizeGlobalConfig({ version: 1, servers: edit(onDisk) })));
+    await this.reload();
+  }
+
   async pinCertificate(serverId: string, fingerprint: string): Promise<void> {
     const server = this.findServer(serverId);
     if (!server) return;
     if (server.scope === 'global') {
-      // Re-read: VS Code may have changed the file since it was loaded here.
-      const { raw, exists, error } = await readJson(this.globalServersFile);
-      if (error) throw new Error(error);
-      const onDisk = exists ? normalizeGlobalConfig(raw).servers : [];
-      const servers = onDisk.map((s) => (s.id === serverId ? { ...s, trustedCertificateFingerprint: fingerprint } : s));
-      await writeJson(this.globalServersFile, toJson(normalizeGlobalConfig({ version: 1, servers })));
-      await this.reload();
+      await this.updateGlobal((servers) => servers.map((s) => (s.id === serverId ? { ...s, trustedCertificateFingerprint: fingerprint } : s)));
     } else {
       const { project } = server;
       const servers = project.config.servers.map((s) => (s.id === serverId ? { ...s, trustedCertificateFingerprint: fingerprint } : s));

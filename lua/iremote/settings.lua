@@ -18,7 +18,7 @@ end
 
 -- Model --------------------------------------------------------------------------------------
 
---- Servers shown in the list: project servers (editable) then global ones (connection read-only).
+--- Servers shown in the list: project servers, then global ones (shared with VS Code and other projects).
 local function entries()
   local list = {}
   for _, s in ipairs(S.draft.servers) do
@@ -156,6 +156,11 @@ local OPTION_FIELDS = {
   { key = "excludeNames", label = "Exclude items by name (comma separated)", kind = "list" },
   { key = "confirmRemoteDelete", label = "Confirm deleting remote files", kind = "bool" },
   { key = "overwriteUpToDate", label = "Overwrite up-to-date files", kind = "bool" },
+  { key = "deleteMissingTargets", label = "Delete target items when source ones do not exist", kind = "bool" },
+  { key = "confirmLocalOverwrite", label = "Prompt when overwriting or deleting local items", kind = "bool" },
+  { key = "useRsync", label = "Use rsync for upload / download (SFTP)", kind = "bool" },
+  { key = "rsyncPath", label = "rsync executable", kind = "text" },
+  { key = "rsyncOptions", label = "rsync options", kind = "text" },
   { key = "notifyRemoteChanges", label = "Notify about remote changes", kind = "bool" },
   { key = "concurrency", label = "Parallel transfers", kind = "number" },
 }
@@ -242,17 +247,18 @@ local function render_detail()
     row("  Add a server with  a  in the list on the left.", nil, "Comment")
   elseif S.tab == 1 then
     local s = entry.server
-    if entry.global then
-      row("  Global server: connection settings are edited in VS Code (Deployment Settings).", nil, "DiagnosticInfo")
-      row("")
-    end
+    row(
+      entry.global and "  Global server: shared with all projects (and VS Code); mappings stay per project.  V: make it project-only"
+        or "  Visible only for this project.  V: share it with all projects",
+      nil,
+      "DiagnosticInfo"
+    )
+    row("")
     for _, field in ipairs(connection_fields(s)) do
-      if not (entry.global and field.kind == "secret") then
-        field_row(field, field.key ~= "_secret" and s[field.key] or nil, entry.global and field.kind ~= "secret")
-      end
+      field_row(field, field.key ~= "_secret" and s[field.key] or nil)
     end
     row("")
-    row("  T  test connection     <CR> edit     <Space> toggle", nil, "Comment")
+    row("  T test connection   R autodetect root   B browse root   <CR> edit   <Space> toggle", nil, "Comment")
   elseif S.tab == 2 then
     local d = server_data(entry)
     row(string.format("  %-34s %-28s %s", "Local path (project)", "Deployment path", "Web path"), nil, "Title")
@@ -429,7 +435,7 @@ local function action_edit()
       return edit_field(S.draft.options, item.field)
     end
     if entry.global then
-      return
+      S.globals_dirty = true
     end
     local on_done = item.field.key == "type" and function(new, old)
       on_type_change(entry.server, new, old)
@@ -514,6 +520,93 @@ local function add_server()
   end)
 end
 
+--- "Visible only for this project" on / off: moves the server between the project file and the global servers.
+local function toggle_visibility()
+  local entry = current()
+  if not entry then
+    return
+  end
+  local s = entry.server
+  S.draft.globalServerData = S.draft.globalServerData or {}
+  if entry.global then
+    local d = S.draft.globalServerData[s.id] or { mappings = {}, excludedLocal = {}, excludedRemote = {} }
+    S.draft.globalServerData[s.id] = nil
+    for i, g in ipairs(S.globals) do
+      if g.id == s.id then
+        table.remove(S.globals, i)
+        break
+      end
+    end
+    table.insert(S.draft.servers, vim.tbl_extend("force", s, { mappings = d.mappings, excludedLocal = d.excludedLocal, excludedRemote = d.excludedRemote }))
+    S.sel = #S.draft.servers
+  else
+    table.remove(S.draft.servers, S.sel)
+    S.draft.globalServerData[s.id] = { mappings = s.mappings or {}, excludedLocal = s.excludedLocal or {}, excludedRemote = s.excludedRemote or {} }
+    table.insert(S.globals, s)
+    S.sel = #S.draft.servers + #S.globals
+  end
+  S.globals_dirty = true
+  mark_dirty()
+  render()
+  pcall(vim.api.nvim_win_set_cursor, S.lwin, { S.sel, 0 })
+end
+
+--- The server definition as the server side expects it (global ones with this project's mappings).
+local function server_for_request(entry)
+  return vim.tbl_extend("force", vim.deepcopy(entry.server), entry.global and server_data(entry) or {})
+end
+
+--- "Autodetect": the server's login folder becomes the root path.
+local function detect_root()
+  local entry = current()
+  if not entry or entry.server.type == "local" then
+    return
+  end
+  notify("Connecting to " .. entry.server.name .. "…")
+  iremote().request("detectRoot", { server = server_for_request(entry) }, function(home)
+    entry.server.rootPath = home
+    if entry.global then
+      S.globals_dirty = true
+    end
+    mark_dirty()
+    render()
+    notify("Root path: " .. home)
+  end)
+end
+
+--- Browse the server's folders and pick one as the root path.
+local function browse_root()
+  local entry = current()
+  if not entry then
+    return
+  end
+  local function show(path)
+    iremote().request("browseRemote", { server = server_for_request(entry), path = path }, function(r)
+      local items = { "✓ Use " .. r.path, ".. (up)" }
+      for _, d in ipairs(r.dirs) do
+        table.insert(items, d .. "/")
+      end
+      vim.schedule(function()
+        select(items, entry.server.name .. ": " .. r.path, nil, function(choice)
+          if choice == items[1] then
+            entry.server.rootPath = r.path
+            if entry.global then
+              S.globals_dirty = true
+            end
+            mark_dirty()
+            render()
+          elseif choice == items[2] then
+            show(vim.fs.dirname(r.path))
+          elseif choice then
+            show((r.path:gsub("/$", "")) .. "/" .. choice:gsub("/$", ""))
+          end
+        end)
+      end)
+    end)
+  end
+  show(entry.server.rootPath ~= "" and entry.server.rootPath or nil)
+end
+
 local function clone_server()
   local entry = current()
   if not entry or entry.global then
@@ -530,14 +623,23 @@ end
 
 local function delete_server()
   local entry = current()
-  if not entry or entry.global then
-    return notify("Global servers are removed in VS Code.", vim.log.levels.WARN)
+  if not entry then
+    return
   end
-  select({ "Delete", "Cancel" }, "Delete server " .. entry.server.name .. "?", nil, function(c)
+  local what = entry.global and "Delete global server " .. entry.server.name .. " (for all projects and VS Code)?" or "Delete server " .. entry.server.name .. "?"
+  select({ "Delete", "Cancel" }, what, nil, function(c)
     if c ~= "Delete" then
       return
     end
-    table.remove(S.draft.servers, S.sel)
+    if entry.global then
+      table.remove(S.globals, S.sel - #S.draft.servers)
+      if S.draft.globalServerData then
+        S.draft.globalServerData[entry.server.id] = nil
+      end
+      S.globals_dirty = true
+    else
+      table.remove(S.draft.servers, S.sel)
+    end
     if S.draft.defaultServer == entry.server.id then
       S.draft.defaultServer = nil
     end
@@ -571,11 +673,18 @@ end
 local function save(after)
   local config = vim.deepcopy(S.draft)
   config.version = 1
-  iremote().request("configSave", { root = S.root, config = config }, function(r)
+  local params = { root = S.root, config = config }
+  if S.globals_dirty then
+    params.globals = S.globals
+    params.openedGlobals = S.globals_opened
+  end
+  iremote().request("configSave", params, function(r)
     if not r.saved then
       return notify("Not saved:\n" .. table.concat(r.errors, "\n"), vim.log.levels.ERROR)
     end
     S.dirty = false
+    S.globals_dirty = false
+    S.globals_opened = vim.deepcopy(S.globals)
     notify("Saved " .. vim.fn.fnamemodify(r.configPath, ":~"))
     render()
     if after then
@@ -636,7 +745,7 @@ local function layout()
   }
 end
 
-local FOOTER = " a add · c clone · d delete · * default · T test · <Tab> pane · 1-4 tabs · <C-s> save · q close "
+local FOOTER = " a add · c clone · d delete · * default · V share · T test · <Tab> pane · 1-4 tabs · <C-s> save · q close "
 
 function M.open(path)
   if S then
@@ -652,6 +761,8 @@ function M.open(path)
         root = r.root,
         draft = vim.deepcopy(r.config),
         globals = r.globalServers or {},
+        globals_opened = vim.deepcopy(r.globalServers or {}),
+        globals_dirty = false,
         type_labels = r.typeLabels or {},
         default_ports = r.defaultPorts or {},
         sel = 1,
@@ -717,6 +828,7 @@ function M.open(path)
       map(S.lbuf, "c", clone_server)
       map(S.lbuf, "d", delete_server)
       map(S.lbuf, "*", toggle_default)
+      map(S.lbuf, "V", toggle_visibility)
       map(S.lbuf, "<CR>", focus_right)
       map(S.lbuf, "l", focus_right)
       map(S.lbuf, "<Tab>", focus_right)
@@ -734,6 +846,9 @@ function M.open(path)
       map(S.rbuf, "e", action_edit)
       map(S.rbuf, "<Space>", action_toggle)
       map(S.rbuf, "a", action_add)
+      map(S.rbuf, "R", detect_root)
+      map(S.rbuf, "B", browse_root)
+      map(S.rbuf, "V", toggle_visibility)
       map(S.rbuf, "d", action_delete_row)
       map(S.rbuf, "<Tab>", function()
         S.tab = S.tab % #TABS + 1

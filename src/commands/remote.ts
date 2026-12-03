@@ -65,6 +65,66 @@ export const registerRemoteCommands = (s: Services): vscode.Disposable[] => {
 
   tree.setHandlers({ dropFiles: uploadInto, move: moveInto });
 
+  /** Remote Host clipboard (Copy / Cut → Paste), like a file manager's. */
+  let clipboard: { op: 'copy' | 'cut'; items: EntryNode[] } | undefined;
+  const setClipboard = (value: typeof clipboard) => {
+    clipboard = value;
+    void vscode.commands.executeCommand('setContext', 'iremote.remoteClipboard', !!value?.items.length);
+  };
+
+  /** "index.php" → "index copy.php", "index copy 2.php", … (folders: "name copy"). */
+  const copyName = (name: string, isDir: boolean, taken: Set<string>): string => {
+    const dot = isDir ? -1 : name.lastIndexOf('.');
+    const [stem, ext] = dot > 0 ? [name.slice(0, dot), name.slice(dot)] : [name, ''];
+    for (let i = 1; ; i++) {
+      const candidate = `${stem} copy${i > 1 ? ` ${i}` : ''}${ext}`;
+      if (!taken.has(candidate)) return candidate;
+    }
+  };
+
+  /** Copies or moves entries into a folder of `server`, asking before replacing existing names. */
+  const pasteInto = async (server: ResolvedServer, targetDir: string, op: 'copy' | 'cut', items: EntryNode[]) => {
+    const dst = config.target(server);
+    const names = new Set(await servers.pool(server).use(async (c) => (await c.list(targetDir)).map((e) => e.name)));
+    const plans = items
+      .filter((i) => !(isDirStat(i.stat) && (targetDir === i.path || targetDir.startsWith(`${i.path}/`))))
+      .map((i) => {
+        const sameFolder = i.server.id === server.id && posix.dirname(i.path) === targetDir;
+        // Copying into the item's own folder makes a duplicate; moving there is a no-op.
+        const name = sameFolder && op === 'copy' ? copyName(posix.basename(i.path), isDirStat(i.stat), names) : posix.basename(i.path);
+        if (sameFolder && op === 'copy') names.add(name);
+        return { item: i, to: posix.join(targetDir, name), noop: sameFolder && op === 'cut' };
+      })
+      .filter((p) => !p.noop);
+    const clashes = plans.filter((p) => names.has(posix.basename(p.to)) && !(p.item.server.id === server.id && posix.dirname(p.item.path) === targetDir));
+    let overwrite = false;
+    if (clashes.length) {
+      const what = clashes.length === 1 ? `"${posix.basename(clashes[0].to)}" already exists` : `${clashes.length} items already exist`;
+      const all = clashes.length === plans.length;
+      const choice = await vscode.window.showWarningMessage(
+        `${what} in ${targetDir}. Replace?`,
+        { modal: true, detail: 'Replaced files and folders cannot be restored.' },
+        all ? 'Replace' : 'Replace All',
+        ...(all ? [] : ['Skip Existing']),
+      );
+      if (!choice) return;
+      overwrite = choice !== 'Skip Existing';
+    }
+    const todo = overwrite ? plans : plans.filter((p) => !clashes.includes(p));
+    await vscode.window.withProgress({ location: vscode.ProgressLocation.Window, title: `${op === 'copy' ? 'Copying' : 'Moving'} on ${server.name}` }, () =>
+      Promise.all(
+        todo.map(async ({ item, to }) => {
+          const src = config.target(item.server);
+          if (op === 'cut' && item.server.id === server.id) return deployer.renameRemote(src, item.path, to, { overwrite });
+          await deployer.copyRemote(src, item.path, dst, to, { overwrite });
+          if (op === 'cut') await deployer.deleteRemote(src, item.path, isDirStat(item.stat));
+        }),
+      ),
+    );
+    s.fsProvider.notifyChanged(todo.flatMap(({ item, to }) => [remoteUri(item.server.id, item.path), remoteUri(server.id, to)]));
+    tree.refresh();
+  };
+
   const openEntry = async (node: EntryNode, preferLocal: boolean) => {
     const local = config.target(node.server).mapper.toLocal(node.path);
     if (preferLocal && local && (await fs.stat(local).then((st) => st.isFile(), () => false))) {
@@ -275,6 +335,44 @@ export const registerRemoteCommands = (s: Services): vscode.Disposable[] => {
         const localRoots = n.kind === 'server' ? target.mapper.localRoots : [target.mapper.toLocal(n.path)].filter((p): p is string => !!p);
         if (localRoots.length === 0) return void vscode.window.showWarningMessage('This remote folder is not mapped to a local folder.');
         SyncPanel.show(s, n.server, localRoots);
+      }),
+    ),
+
+    ...(['excludePath', 'includePath'] as const).map((cmd) =>
+      vscode.commands.registerCommand(
+        `iremote.remote.${cmd}`,
+        guarded(cmd === 'excludePath' ? 'Exclude path' : 'Include path', async (node?: RemoteNode, nodes?: RemoteNode[]) => {
+          const items = selection(node, nodes).filter((n): n is EntryNode => n.kind === 'entry');
+          for (const n of items) await config.setRemoteExcluded(n.server, n.path, cmd === 'includePath');
+          new Set(items.map((i) => parentOf(i))).forEach((p) => tree.refresh(p));
+        }),
+      ),
+    ),
+
+    vscode.commands.registerCommand('iremote.remote.copy', (node?: RemoteNode, nodes?: RemoteNode[]) =>
+      setClipboard({ op: 'copy', items: selection(node, nodes).filter((n): n is EntryNode => n.kind === 'entry') }),
+    ),
+    vscode.commands.registerCommand('iremote.remote.cut', (node?: RemoteNode, nodes?: RemoteNode[]) =>
+      setClipboard({ op: 'cut', items: selection(node, nodes).filter((n): n is EntryNode => n.kind === 'entry') }),
+    ),
+    vscode.commands.registerCommand(
+      'iremote.remote.paste',
+      guarded('Paste', async (node?: RemoteNode) => {
+        const [n] = selection(node);
+        if (!n || !clipboard?.items.length) return;
+        const dir = n.kind === 'server' ? nodePath(n) : isDirStat(n.stat) ? n.path : posix.dirname(n.path);
+        const { op, items } = clipboard;
+        if (op === 'cut') setClipboard(undefined); // A cut is pasted once.
+        await pasteInto(n.server, dir, op, items);
+      }),
+    ),
+    vscode.commands.registerCommand(
+      'iremote.remote.duplicate',
+      guarded('Duplicate', async (node?: RemoteNode, nodes?: RemoteNode[]) => {
+        const items = selection(node, nodes).filter((n): n is EntryNode => n.kind === 'entry');
+        const byDir = new Map<string, EntryNode[]>();
+        for (const i of items) byDir.set(posix.dirname(i.path), [...(byDir.get(posix.dirname(i.path)) ?? []), i]);
+        for (const [dir, list] of byDir) await pasteInto(list[0].server, dir, 'copy', list);
       }),
     ),
 

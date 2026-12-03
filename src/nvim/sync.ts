@@ -81,7 +81,7 @@ export const registerSync = (rpc: Rpc, getCtx: () => Context): void => {
               break;
             }
             case 'download': {
-              const r = await ctx.deployer.downloadFile(target, item.remotePath, item.localPath);
+              const r = await ctx.deployer.downloadFile(target, item.remotePath, item.localPath, undefined, { confirmed: true });
               if (r.failed.length) throw r.failed[0].error;
               break;
             }

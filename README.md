@@ -22,11 +22,15 @@ dialogs as PhpStorm's **Deployment** settings and **Remote Host** tool window.
 | Warn when uploading over newer file (timestamp & size / content) | ✓ with **Overwrite / Compare / Skip** |
 | Override file / folder permissions, preserve timestamps, create empty dirs | ✓ |
 | Overwrite up-to-date files | ✓ off: Upload / Download skip files unchanged on both sides since the last transfer |
+| Delete target items when source ones do not exist; prompt when overwriting or deleting local items | ✓ (local items go to the trash) |
 | Exclude items by name | ✓ (`.git;.idea;*.log` …) |
-| Upload to… / Download from… / Compare with Deployed Version (on…) | ✓ (Explorer, editor and tab context menus → **Deployment**) |
+| Deployment › Exclude Path / Include Path | ✓ Explorer / editor menus (default server) and Remote Host |
+| Upload to… / Download from… / Compare with Deployed Version (on…) | ✓ (Explorer, editor and tab context menus → **Deployment**); **Upload to…** is Ctrl+Alt+Shift+X (⌥⇧⌘X), as in PhpStorm |
+| Use Rsync for upload / download | ✓ folder transfers to SFTP servers with key / agent / `~/.ssh/config` login |
+| Upload to a group of servers | ✓ **Upload to Several Servers…** (multi-select, remembered per project) |
 | Open in Browser (web path) | ✓ **Open in Browser**, and **Open in Browser** / **Copy Web URL** in Remote Host |
 | Sync with Deployed to… | ✓ side-by-side dialog with per-file direction; files deleted on one side are shown as deleted and the delete is proposed; **Sync with Local…** from a Remote Host folder |
-| Remote Host tool window | ✓ one server at a time (**Choose Server…** switches it), browse, edit, create, rename, delete, chmod, drag & drop (asks before replacing); **Add Server as Workspace Folder** |
+| Remote Host tool window | ✓ one server at a time (**Choose Server…** switches it), browse, edit, create, rename, delete, chmod, copy / cut / paste / duplicate (⌘C ⌘X ⌘V; between servers too), drag & drop (asks before replacing; drop on the editor to open); **Add Server as Workspace Folder** |
 | Edit remote file | ✓ native editor via the `iremote://` file system; saving writes to the server |
 | Notify about remote changes | ✓ open remote files are re-checked when VS Code regains focus; open local files changed on the default server get a Compare / Download notice |
 | File Transfer tool window | ✓ panel with direction, progress, duration and errors; **Cancel Pending Transfers**, **Disconnect All Servers**, **Forget Saved Credentials…** |
@@ -158,5 +162,4 @@ lua/, plugin/ Neovim plugin (Lua) that drives dist/nvim/iremote.js
 ## Known limitations
 
 - Desktop VS Code only (raw TCP sockets are not available in vscode.dev).
-- FTP active mode is not supported (passive / EPSV only).
 - WebDAV cannot set permissions or modification times.

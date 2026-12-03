@@ -16,6 +16,7 @@ const ARROWS: Record<TaskInfo['kind'], string> = {
   mkdir: '+',
   rename: '→',
   chmod: '⚙',
+  copy: '⧉',
 };
 
 const formatBytes = (n: number): string => {

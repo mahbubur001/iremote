@@ -268,6 +268,55 @@ test('nvim: up-to-date uploads are skipped and remote changes to mapped local fi
 
     await client.call('downloadReplacing', { path: file });
     assert.equal(await read(file), 'changed on the server');
+
+    // Exclude Path / Include Path, local and remote.
+    const cfg = async () => JSON.parse(await read(join(p.root, '.vscode', 'iremote.json'))).servers[0];
+    await client.call('setExcluded', { path: file, include: false });
+    assert.deepEqual((await cfg()).excludedLocal, ['page.php']);
+    await client.call('setExcluded', { path: file, include: true });
+    assert.deepEqual((await cfg()).excludedLocal ?? [], []);
+    await client.call('remoteSetExcluded', { path: p.root, serverId: 'disk', remotePath: join(p.site, 'uploads'), include: false });
+    assert.deepEqual((await cfg()).excludedRemote, [join(p.site, 'uploads')]);
+
+    // Remote Host copy / cut.
+    const site = (f: string) => join(p.site, f);
+    assert.equal(await client.call('remoteCopy', { path: p.root, serverId: 'disk', from: site('page.php'), to: site('copy.php') }), true);
+    assert.equal(await read(site('copy.php')), 'changed on the server');
+    assert.deepEqual(await client.call('remoteCopy', { path: p.root, serverId: 'disk', from: site('copy.php'), to: site('page.php') }), { exists: true });
+    await client.call('remoteCopy', { path: p.root, serverId: 'disk', from: site('copy.php'), to: site('moved.php'), cut: true });
+    assert.equal(await exists(site('copy.php')), false);
+    assert.equal(await read(site('moved.php')), 'changed on the server');
+  } finally {
+    await stopServer(client, child);
+  }
+});
+
+test('nvim settings: autodetect / browse the root path and save global servers without losing VS Code edits', async () => {
+  const p = await project({});
+  const { child, client } = startServer({});
+  try {
+    await init(client, p.base);
+    const server = { id: 'disk', name: 'Disk', type: 'local', rootPath: p.remote, mappings: [], excludedLocal: [], excludedRemote: [] };
+    assert.equal(typeof (await client.call<string>('detectRoot', { server })), 'string');
+    await fs.mkdir(join(p.remote, 'site', 'public'), { recursive: true });
+    const listing = await client.call<{ path: string; dirs: string[] }>('browseRemote', { server, path: p.site });
+    assert.deepEqual(listing, { path: p.site, dirs: ['public'] });
+
+    // Make "disk" global; meanwhile VS Code added "other" to servers.json.
+    const globalsFile = join(p.base, 'none.json');
+    await fs.writeFile(globalsFile, JSON.stringify({ version: 1, servers: [{ id: 'other', name: 'Other', type: 'local', host: '', rootPath: '/tmp' }] }));
+    const cfg = await client.call<{ config: { servers: unknown[]; globalServerData?: unknown } }>('configGet', { path: p.root });
+    const saved = await client.call<{ saved: boolean; errors: string[] }>('configSave', {
+      root: p.root,
+      config: { ...cfg.config, servers: [], globalServerData: { disk: { mappings: [{ local: '', remote: '/site', web: '/' }], excludedLocal: [], excludedRemote: [] } } },
+      globals: [{ ...server, mappings: [{ local: '', remote: '/site' }] }],
+      openedGlobals: [],
+    });
+    assert.deepEqual(saved.errors, []);
+    const globals = JSON.parse(await read(globalsFile)).servers.map((s: { id: string }) => s.id);
+    assert.deepEqual(globals.sort(), ['disk', 'other']);
+    const onDisk = JSON.parse(await read(globalsFile)).servers.find((s: { id: string }) => s.id === 'disk');
+    assert.equal(onDisk.mappings, undefined, 'mappings stay in the project file');
   } finally {
     await stopServer(client, child);
   }

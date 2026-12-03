@@ -8,6 +8,7 @@ import { promises as fs } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { randomBytes } from 'node:crypto';
+import { execFileSync } from 'node:child_process';
 import { startServer, stopServer, type Answers } from '../unit/nvimClient';
 import { waitForServer } from './servers';
 
@@ -143,3 +144,30 @@ for (const c of CASES) {
     }
   });
 }
+
+test('nvim server: installing a public key logs in and reports a server that allows SFTP only', async () => {
+  await waitForServer(2222);
+  const base = await fs.mkdtemp(join(tmpdir(), 'iremote-nvim-key-'));
+  const root = join(base, 'project');
+  await fs.mkdir(join(root, '.vscode'), { recursive: true });
+  await fs.writeFile(
+    join(root, '.vscode', 'iremote.json'),
+    JSON.stringify({ version: 1, defaultServer: 'sftp', servers: [{ id: 'sftp', name: 'SFTP', type: 'sftp', host: '127.0.0.1', port: 2222, username: 'tester', auth: 'password', rootPath: '/upload', mappings: [{ local: '', remote: '/' }] }] }),
+  );
+  const key = join(base, 'id_install');
+  execFileSync('ssh-keygen', ['-t', 'ed25519', '-N', '', '-C', `iremote-install-${run}`, '-f', key], { stdio: 'ignore' });
+  const answers: Answers = {
+    prompt: () => 'pass',
+    confirm: (p) => (p.choices ?? []).find((x) => x === 'Trust Once' || x === 'Not Now') ?? null,
+  };
+  const { child, client } = startServer(answers, base);
+  try {
+    await client.call('initialize', { stateDir: join(base, 'state'), globalServersFile: join(base, 'none.json') });
+    // The test container runs ForceCommand internal-sftp: the login works, appending to authorized_keys is refused.
+    await assert.rejects(client.call('installPublicKey', { path: root, keyPath: `${key}.pub` }), /sftp connections only/);
+    const cmd = await client.call<{ argv: string[] }>('sshCommand', { path: root, dir: '/upload' });
+    assert.deepEqual(cmd.argv.slice(0, 4), ['ssh', '-p', '2222', 'tester@127.0.0.1']);
+  } finally {
+    await stopServer(client, child);
+  }
+});

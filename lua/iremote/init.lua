@@ -201,8 +201,9 @@ local function report(verb, r)
   elseif r.transferred == 0 and r.skipped > 0 then
     notify(string.format("%s to %s: skipped (%d)", verb, r.server, r.skipped), vim.log.levels.WARN)
   else
-    local up_to_date = (r.upToDate or 0) > 0 and string.format(", %d already up to date", r.upToDate) or ""
-    notify(string.format("%s %d file(s)%s — %s", verb, r.transferred, up_to_date, r.server), vim.log.levels.INFO, { id = "iremote_transfer" })
+    local extra = ((r.upToDate or 0) > 0 and string.format(", %d already up to date", r.upToDate) or "")
+      .. ((r.deleted or 0) > 0 and string.format(", %d deleted", r.deleted) or "")
+    notify(string.format("%s %d file(s)%s — %s", verb, r.transferred, extra, r.server), vim.log.levels.INFO, { id = "iremote_transfer" })
   end
 end
 
@@ -411,6 +412,18 @@ function M.upload(paths, server_id)
   end)
 end
 
+--- Deployment > Exclude Path / Include Path (default server unless `server_id`).
+---@param include boolean
+function M.set_excluded(path, include, server_id)
+  path = need_path(path)
+  if not path then
+    return
+  end
+  call("setExcluded", { path = path, include = include, serverId = server_id }, function(r)
+    notify(string.format("%s %s deployment to %s", vim.fn.fnamemodify(path, ":t"), include and "included in" or "excluded from", r.server))
+  end)
+end
+
 ---@param paths string[]|string|nil
 ---@param server_id string?
 function M.download(paths, server_id)
@@ -546,10 +559,111 @@ function M.disconnect()
   end)
 end
 
-function M.forget_credentials(path)
-  call("forgetCredentials", { path = path or current_path() or vim.fn.getcwd() }, function(name)
+--- Picks one of the project's servers, then calls `cb(server_id)`.
+function M.pick_server(prompt, cb, path, filter)
+  path = path or current_path() or vim.fn.getcwd()
+  call("servers", { path = path }, function(r)
+    local items = vim.tbl_filter(filter or function()
+      return true
+    end, r.servers)
+    if #items == 0 then
+      return notify("No matching servers in this project", vim.log.levels.WARN)
+    end
+    vim.ui.select(items, {
+      prompt = prompt,
+      format_item = function(s)
+        local mark = s.id == r.defaultServer and "● " or "  "
+        return string.format("%s%s  [%s]%s", mark, s.name, s.type, s.scope == "global" and " (global)" or "")
+      end,
+    }, function(choice)
+      if choice then
+        cb(choice.id)
+      end
+    end)
+  end)
+end
+
+--- Forget saved password / passphrase and trusted host key: the default server, or `server_id`, or ask (`pick`).
+function M.forget_credentials(path, server_id, pick)
+  path = path or current_path() or vim.fn.getcwd()
+  if pick and not server_id then
+    return M.pick_server("Forget saved credentials of…", function(id)
+      M.forget_credentials(path, id)
+    end, path)
+  end
+  call("forgetCredentials", { path = path, serverId = server_id }, function(name)
     notify("Forgot saved credentials and host keys for " .. name)
   end)
+end
+
+function M.forget_credentials_pick()
+  M.forget_credentials(nil, nil, true)
+end
+
+--- Upload to / Download from / Compare with deployed version on another server (picker).
+function M.upload_to()
+  M.pick_server("Upload to…", function(id)
+    M.upload(nil, id)
+  end)
+end
+function M.download_from()
+  M.pick_server("Download from…", function(id)
+    M.download(nil, id)
+  end)
+end
+function M.compare_on()
+  M.pick_server("Compare with deployed version on…", function(id)
+    M.compare(nil, id)
+  end)
+end
+
+local function is_ssh(s)
+  return s.type == "sftp"
+end
+
+--- Interactive SSH session in a terminal tab (system ssh: ~/.ssh/config, agent and prompts work as usual).
+function M.ssh(server_id, dir, path)
+  path = path or current_path() or vim.fn.getcwd()
+  call("sshCommand", { path = path, serverId = server_id, dir = dir }, function(r)
+    vim.schedule(function()
+      vim.cmd("tabnew")
+      vim.fn.jobstart(r.argv, { term = true })
+      pcall(vim.api.nvim_buf_set_name, 0, r.title .. " #" .. vim.api.nvim_get_current_buf())
+      vim.cmd("startinsert")
+    end)
+  end)
+end
+
+--- Pick an SFTP server, then open an SSH session to it.
+function M.ssh_pick()
+  M.pick_server("SSH session to…", function(id)
+    M.ssh(id)
+  end, nil, is_ssh)
+end
+
+--- Install Public Key on SSH Host: appends ~/.ssh/<key>.pub to the server's authorized_keys and checks the login.
+function M.install_public_key()
+  M.pick_server("Install a public key on…", function(id)
+    call("sshPublicKeys", {}, function(keys)
+      if #keys == 0 then
+        return notify("No public keys in ~/.ssh (create one with ssh-keygen)", vim.log.levels.WARN)
+      end
+      vim.ui.select(keys, {
+        prompt = "Public key",
+        format_item = function(k)
+          return vim.fn.fnamemodify(k, ":~")
+        end,
+      }, function(key)
+        if not key then
+          return
+        end
+        notify("Installing " .. vim.fn.fnamemodify(key, ":t") .. "…")
+        call("installPublicKey", { path = current_path() or vim.fn.getcwd(), serverId = id, keyPath = key }, function(r)
+          notify("SSH sessions to " .. r.server .. " now log in with " .. vim.fn.fnamemodify(r.privatePath, ":~"))
+        end)
+      end)
+    end)
+  end, nil, is_ssh)
 end
 
 --- Short statusline text such as "󰒍 Production ↑" ("↑" = automatic upload on). Cheap: cached per project.

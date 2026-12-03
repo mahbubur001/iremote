@@ -47,6 +47,11 @@ storage (`servers.json`), so every project can use it. Mappings and excluded pat
 | `excludeNames` | `.svn .cvs .idea .DS_Store .git .hg .vscode node_modules` | Exclude items by name (globs matched against every path segment) |
 | `confirmRemoteDelete` | `true` | Confirm deleting remote files |
 | `overwriteUpToDate` | `false` | Overwrite up-to-date files. Off: Upload / Download skip files that are unchanged on both sides since iRemote last transferred them |
+| `confirmLocalOverwrite` | `true` | Prompt when overwriting or deleting local items: a download asks (Overwrite / Compare / Skip) before replacing a local file changed since the last transfer, and before deleting local files |
+| `deleteMissingTargets` | `false` | Delete target items when source ones do not exist: folder Upload deletes server files missing locally, folder Download moves local files missing on the server to the trash (excluded paths are kept) |
+| `useRsync` | `false` | Use Rsync for download / upload: folder Upload and Download to SFTP servers that log in with a key, the agent or `~/.ssh/config` run the system `rsync` over `ssh` (BatchMode, so the host key must be in `~/.ssh/known_hosts`). Other servers, password logins and paths with spaces or shell characters transfer normally. rsync transfers don't show iRemote's overwrite warnings |
+| `rsyncPath` | `"rsync"` | rsync executable |
+| `rsyncOptions` | `"-az"` | rsync options |
 | `notifyRemoteChanges` | `true` | Notify about remote changes: when the window regains focus, open remote files are re-checked, and open local files whose copy on the default server changed since the last transfer get a Compare / Download notice (only for servers that connect without a prompt) |
 | `concurrency` | `4` | Parallel transfers per server |
 
@@ -68,7 +73,7 @@ storage (`servers.json`), so every project can use it. Mappings and excluded pat
 | `jumpHost` | SFTP | Bastion as `user@host:port`. |
 | `rootPath` | all | Root on the server; deployment paths are relative to it. For `local`, a local directory. |
 | `webUrl` | all | Web server URL, used for *Open in Browser*. |
-| `passive` | FTP | Only passive / EPSV transfers are supported. |
+| `passive` | FTP | Passive mode (default `true`). `false` = active mode (PORT / EPRT): the server connects back to this computer, so it needs an address the server can reach (no NAT in between). Only connections from the server's address are accepted. |
 | `allowUntrustedCertificate` | FTPS, WebDAV | Allow self-signed certificates after you confirm the fingerprint. |
 | `trustedCertificateFingerprint` | FTPS, WebDAV | Pinned SHA-256 fingerprint (written when you choose to pin). |
 | `webdavAuth` | WebDAV | `basic`, `digest`, `none` |

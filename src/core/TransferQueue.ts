@@ -2,7 +2,7 @@ import { EventEmitter } from 'node:events';
 import { RemoteError, errorMessage, type ProgressFn, type RemoteClient } from '../protocol/types';
 import type { ConnectionPool } from './ConnectionPool';
 
-export type TaskKind = 'upload' | 'download' | 'delete' | 'mkdir' | 'rename' | 'chmod';
+export type TaskKind = 'upload' | 'download' | 'delete' | 'mkdir' | 'rename' | 'chmod' | 'copy';
 export type TaskStatus = 'queued' | 'running' | 'done' | 'failed' | 'cancelled';
 
 export interface TaskInfo {
@@ -32,6 +32,8 @@ export interface TaskSpec {
   /** Tasks sharing a key run strictly in order; queued uploads with the same key are coalesced. */
   key: string;
   run: (client: RemoteClient, progress: ProgressFn) => Promise<void>;
+  /** Stops a running task that doesn't go through its connection (e.g. an rsync process) when it is cancelled. */
+  abort?: () => void;
 }
 
 interface Task {
@@ -235,6 +237,7 @@ export class TransferQueue extends EventEmitter<QueueEvents> {
     const heads = [...this.waiting].filter(([key]) => !this.runningKeys.has(key)).map(([, list]) => list[0]);
     this.ready = new Map();
     for (const task of heads.sort((a, b) => a.info.id - b.info.id)) this.readyFor(task.spec.serverId).push(task);
+    for (const task of [...this.running].filter(match)) task.spec.abort?.();
     const servers = new Set([...this.running].filter(match).map((t) => t.spec.serverId));
     for (const id of servers) {
       this.cancelledServers.add(id);

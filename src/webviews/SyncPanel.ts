@@ -160,7 +160,7 @@ export class SyncPanel {
             break;
           }
           case 'download': {
-            const r = await deployer.downloadFile(target, item.remotePath, item.localPath);
+            const r = await deployer.downloadFile(target, item.remotePath, item.localPath, undefined, { confirmed: true });
             if (r.failed.length) throw r.failed[0].error;
             break;
           }

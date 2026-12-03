@@ -7,6 +7,7 @@ import { classify, defaultAction, suggestAction } from '../../src/core/SyncEngin
 import { StateCache } from '../../src/core/StateCache';
 import { ConnectionPool } from '../../src/core/ConnectionPool';
 import { TransferQueue } from '../../src/core/TransferQueue';
+import { relativeExcludes, rsyncArgs, rsyncUnsupported } from '../../src/core/rsync';
 import { RemoteError, type RemoteClient } from '../../src/protocol/types';
 import { parseMlsxFacts, parseMlsxTime, formatMlsxTime } from '../../src/protocol/FtpClient';
 import { parseJump } from '../../src/protocol/JumpHost';
@@ -252,4 +253,20 @@ test('suggestAction propagates deletes of synchronized files and keeps changed c
   assert.equal(suggestAction('localOnly', changed, undefined, record, false), 'upload');
   assert.equal(suggestAction('same', same, r(same), record, false), 'skip');
   assert.equal(suggestAction('same', same, r(same), record, true), 'upload');
+});
+
+test('rsync: eligibility and command line', () => {
+  const s = { id: 's', name: 'S', type: 'sftp' as const, host: 'h', username: 'u', port: 2222, auth: 'key' as const, privateKeyPath: '/k/id', rootPath: '/', mappings: [], excludedLocal: [], excludedRemote: [] };
+  assert.equal(rsyncUnsupported(s, '/var/www'), undefined);
+  assert.match(rsyncUnsupported({ ...s, auth: 'password' }, '/var/www') ?? '', /no password/);
+  assert.match(rsyncUnsupported({ ...s, type: 'ftp' }, '/var/www') ?? '', /SFTP/);
+  assert.match(rsyncUnsupported(s, '/var/my site') ?? '', /special/);
+  assert.deepEqual(
+    rsyncArgs({ direction: 'upload', server: s, localDir: '/p/site', remoteDir: '/var/www', options: '-az', excludeNames: ['*.log'], excludedRelative: ['private'], deleteMissing: true }),
+    ['-az', '-e', 'ssh -o BatchMode=yes -p 2222 -i /k/id', '--exclude=*.log', '--exclude=/private', '--delete', '/p/site/', 'u@h:/var/www/'],
+  );
+  // Downloads never pass --delete (local deletions go through the trash).
+  const down = rsyncArgs({ direction: 'download', server: { ...s, auth: 'openssh', sshConfigHost: 'prod' }, localDir: '/p/site', remoteDir: '/var/www', options: '', excludeNames: [], excludedRelative: [], deleteMissing: true });
+  assert.deepEqual(down, ['-e', 'ssh -o BatchMode=yes', 'prod:/var/www/', '/p/site/']);
+  assert.deepEqual(relativeExcludes('/p/site', ['/p/site/a/b', '/p/other', '/p/site']), ['a/b']);
 });

@@ -5,6 +5,9 @@ local ACTIONS = {
   { "Upload current file", "upload" },
   { "Download current file", "download" },
   { "Compare with deployed version", "compare" },
+  { "Upload to…", "upload_to" },
+  { "Download from…", "download_from" },
+  { "Compare with deployed version on…", "compare_on" },
   { "Remote Host", "remote_browser" },
   { "Sync with deployed", "sync" },
   { "Select default server", "select_server" },
@@ -15,7 +18,9 @@ local ACTIONS = {
   { "Transfer log", "show_log" },
   { "Cancel transfers", "cancel" },
   { "Disconnect", "disconnect" },
-  { "Forget saved password / host key", "forget_credentials" },
+  { "Forget saved password / host key…", "forget_credentials_pick" },
+  { "Start SSH session…", "ssh_pick" },
+  { "Install public key on SSH host…", "install_public_key" },
 }
 
 function M.open()

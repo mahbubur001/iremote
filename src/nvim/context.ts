@@ -7,6 +7,7 @@ import type { Deployer, DeploymentTarget, TransferResult } from '../core/Deploye
 import type { SyncEngine } from '../core/SyncEngine';
 import { errorMessage } from '../protocol/types';
 import type { NvimConfig, NvimProject, NvimServer } from './NvimConfig';
+import { editExcluded, localExcludeEntry, resolveLocalExclude, type ExcludeKind } from '../config/excludes';
 import type { NvimCredentials } from './NvimCredentials';
 import type { Rpc } from './rpc';
 
@@ -21,6 +22,8 @@ export interface Context {
   deployer: Deployer;
   sync: SyncEngine;
   tmpRoot: string;
+  /** Plugin state folder (trusted host keys, sync state, installed SSH keys). */
+  stateDir: string;
   /** Local paths saved from Neovim, with the time; the external-change watcher ignores them for a short while. */
   editorSaves: Map<string, number>;
 }
@@ -30,6 +33,7 @@ export interface Summary {
   transferred: number;
   skipped: number;
   upToDate: number;
+  deleted: number;
   failed: { path: string; error: string }[];
 }
 
@@ -38,6 +42,7 @@ export const summary = (server: NvimServer, r: TransferResult): Summary => ({
   transferred: r.transferred,
   skipped: r.skipped,
   upToDate: r.upToDate,
+  deleted: r.deleted,
   failed: r.failed.map((f) => ({ path: f.path, error: errorMessage(f.error) })),
 });
 
@@ -57,6 +62,18 @@ export const resolveTarget = async (
   const server = serverId ? ctx.config.findServer(serverId, project) : ctx.config.defaultServer(project);
   if (!server) throw new Error(serverId ? `Unknown server "${serverId}".` : 'No default server. Run :IRemote server to pick one.');
   return { project, server, target: ctx.config.target(server) };
+};
+
+/** Adds or removes an excluded local or remote path on the server, in the server's project config. */
+export const setExcluded = async (ctx: Context, server: NvimServer, kind: ExcludeKind, path: string, include: boolean): Promise<void> => {
+  const { project } = server;
+  const fold = (p: string) => (process.platform === 'win32' ? p.toLowerCase() : p);
+  const norm = (p: string) => p.replace(/\/+$/, '') || '/';
+  const [entry, same] =
+    kind === 'excludedLocal'
+      ? [localExcludeEntry(project.root, path), (e: string) => fold(resolveLocalExclude(project.root, e)) === fold(resolveLocalExclude(project.root, path))]
+      : [norm(path), (e: string) => norm(e) === norm(path)];
+  await ctx.config.saveProject(project, editExcluded(project.config, { id: server.id, global: server.scope === 'global' }, kind, entry, include, same));
 };
 
 export const remotePathFor = (target: DeploymentTarget, localPath: string): string => {

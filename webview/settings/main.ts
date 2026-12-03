@@ -812,7 +812,7 @@ const renderConnection = (s: UiServer): HTMLElement => {
   const advanced: Node[] = [];
   if (s.type.startsWith('ftp')) {
     advanced.push(
-      checkbox('Passive mode', true, () => undefined, 'Always on: active-mode transfers are not supported.'),
+      checkbox('Passive mode', s.passive !== false, (v) => ((s.passive = v), markDirty(s)), 'Off: active mode (PORT/EPRT) — the server connects back to this computer, which needs a reachable address (no NAT).'),
       row('Encoding:', select((s.encoding ?? 'utf8') as string, ENCODINGS.map((e) => [e, e]), (v) => ((s.encoding = v === 'utf8' ? undefined : v), markDirty(s)))),
     );
   }
@@ -995,6 +995,15 @@ const renderOptions = (o: UiOptions): HTMLElement => {
       checkbox('Create empty directories', o.createEmptyDirectories, (v) => ((o.createEmptyDirectories = v), markDirty())),
       checkbox('Preserve file timestamps', o.preserveTimestamps, (v) => ((o.preserveTimestamps = v), markDirty())),
       checkbox('Overwrite up-to-date files', o.overwriteUpToDate, (v) => ((o.overwriteUpToDate = v), markDirty()), 'Upload and Download also transfer files unchanged since the last transfer; Sync offers them for upload.'),
+      checkbox('Delete target items when source ones do not exist', o.deleteMissingTargets, (v) => ((o.deleteMissingTargets = v), markDirty()), 'Uploading or downloading a folder also deletes files on the other side that no longer exist in it (excluded paths are kept; local files go to the trash).'),
+      checkbox('Prompt when overwriting or deleting local items', o.confirmLocalOverwrite, (v) => ((o.confirmLocalOverwrite = v), markDirty()), 'Ask before a download replaces a local file changed since the last transfer, or deletes local files.'),
+      checkbox('Use rsync for upload / download (SFTP)', o.useRsync, (v) => ((o.useRsync = v), markDirty(), renderContent()), 'Folder transfers to SFTP servers that log in with a key, agent or ~/.ssh/config run the system rsync over ssh. Other servers transfer normally.'),
+      ...(o.useRsync
+        ? [
+            labeled('rsync executable:', textInput(o.rsyncPath, (v) => ((o.rsyncPath = v.trim() || 'rsync'), markDirty()), { placeholder: 'rsync' })),
+            labeled('rsync options:', textInput(o.rsyncOptions, (v) => ((o.rsyncOptions = v), markDirty()), { placeholder: '-az' })),
+          ]
+        : []),
       labeled(
         'Warn when uploading over newer file:',
         select(o.warnOnNewerRemote, [['timestampAndSize', 'Compare timestamp and size'], ['content', 'Compare content'], ['none', 'No']], (v) => ((o.warnOnNewerRemote = v), markDirty())),

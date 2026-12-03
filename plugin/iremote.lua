@@ -5,7 +5,10 @@ vim.g.loaded_iremote = true
 
 local subcommands = {
   upload = function(a)
-    require("iremote").upload(nil, a[1])
+    -- `:IRemote upload a,b` uploads to several servers.
+    for _, id in ipairs(a[1] and vim.split(a[1], ",", { trimempty = true }) or { false }) do
+      require("iremote").upload(nil, id or nil)
+    end
   end,
   download = function(a)
     require("iremote").download(nil, a[1])
@@ -51,8 +54,34 @@ local subcommands = {
   disconnect = function()
     require("iremote").disconnect()
   end,
-  forget = function()
-    require("iremote").forget_credentials()
+  forget = function(a)
+    -- `:IRemote forget` = default server, `:IRemote forget <id>`, `:IRemote forget ?` = pick
+    require("iremote").forget_credentials(nil, a[1] ~= "?" and a[1] or nil, a[1] == "?")
+  end,
+  uploadto = function()
+    require("iremote").upload_to()
+  end,
+  downloadfrom = function()
+    require("iremote").download_from()
+  end,
+  compareon = function()
+    require("iremote").compare_on()
+  end,
+  ssh = function(a)
+    if a[1] then
+      require("iremote").ssh(a[1])
+    else
+      require("iremote").ssh_pick()
+    end
+  end,
+  installkey = function()
+    require("iremote").install_public_key()
+  end,
+  exclude = function(a)
+    require("iremote").set_excluded(a[1] and vim.fn.fnamemodify(vim.fn.expand(a[1]), ":p"):gsub("/$", "") or nil, false)
+  end,
+  include = function(a)
+    require("iremote").set_excluded(a[1] and vim.fn.fnamemodify(vim.fn.expand(a[1]), ":p"):gsub("/$", "") or nil, true)
   end,
 }
 

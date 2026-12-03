@@ -291,6 +291,7 @@ export class ServerManager implements Disposable {
             allowUntrustedCertificate: !!server.allowUntrustedCertificate,
             trustedCertificateFingerprint: server.trustedCertificateFingerprint,
             encoding: server.encoding as StringEncoding | undefined,
+            passive: server.passive !== false,
           },
           ctx,
         );

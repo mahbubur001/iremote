@@ -11,7 +11,7 @@ import { log } from '../util/log';
 import { confirm } from './NvimCredentials';
 import type { NvimServer } from './NvimConfig';
 import { writeReplacing } from '../core/safeWrite';
-import { fetchToTemp, projectFor, summary, tempPathFor, type Context } from './context';
+import { fetchToTemp, projectFor, setExcluded, summary, tempPathFor, type Context } from './context';
 import type { Rpc } from './rpc';
 
 /** Remote files opened for editing: temp path → what was read, to detect changes on the server before saving. */
@@ -177,6 +177,29 @@ export const registerRemote = (rpc: Rpc, getCtx: () => Context): void => {
   rpc.on('remoteDelete', async ({ path, serverId, remotePaths }: { path: string; serverId: string; remotePaths: { path: string; isDir: boolean }[] }) => {
     const { target } = await serverTarget(path, serverId);
     for (const r of remotePaths) await getCtx().deployer.deleteRemote(target, r.path, r.isDir);
+    return true;
+  });
+
+  /** Copy (or move, `cut`) on the server; `{ exists: true }` instead of replacing unless `overwrite` (the client asks). */
+  rpc.on(
+    'remoteCopy',
+    async ({ path, serverId, from, to, cut, overwrite }: { path: string; serverId: string; from: string; to: string; cut?: boolean; overwrite?: boolean }) => {
+      const { target } = await serverTarget(path, serverId);
+      const ctx = getCtx();
+      try {
+        if (cut) await ctx.deployer.renameRemote(target, from, to, { overwrite: !!overwrite });
+        else await ctx.deployer.copyRemote(target, from, target, to, { overwrite: !!overwrite });
+      } catch (e) {
+        if (isRemoteError(e, 'Exists')) return { exists: true };
+        throw e;
+      }
+      return true;
+    },
+  );
+
+  rpc.on('remoteSetExcluded', async ({ path, serverId, remotePath, include }: { path: string; serverId: string; remotePath: string; include: boolean }) => {
+    const { server } = await serverTarget(path, serverId);
+    await setExcluded(getCtx(), server, 'excludedRemote', remotePath, include);
     return true;
   });
 

@@ -215,6 +215,101 @@ M.open_in_browser = function(state)
   end)
 end
 
+local function set_excluded(state, include)
+  local node = state.tree:get_node()
+  if node.extra and node.extra.is_root then
+    return
+  end
+  call("remoteSetExcluded", { path = source.anchor(state), serverId = state.iremote_server, remotePath = node.path, include = include }, function()
+    vim.notify((include and "Included: " or "Excluded: ") .. node.path, vim.log.levels.INFO, { title = "iRemote" })
+    refresh(state)
+  end)
+end
+
+--- Deployment > Exclude Path / Include Path for remote paths.
+M.exclude_path = function(state)
+  set_excluded(state, false)
+end
+M.include_path = function(state)
+  set_excluded(state, true)
+end
+
+-- Remote Host clipboard: y / x mark the node, p pastes into the folder under the cursor.
+local clipboard = nil
+
+local function paste_one(state, item, dir)
+  local name = vim.fs.basename(item.path)
+  local to = dir:gsub("/$", "") .. "/" .. name
+  if to == item.path then
+    if item.cut then
+      return
+    end
+    local stem, ext = name:match("^(.+)(%.[^./]+)$")
+    to = dir:gsub("/$", "") .. "/" .. (stem and (stem .. " copy" .. ext) or (name .. " copy"))
+  end
+  local params = { path = source.anchor(state), serverId = item.server, from = item.path, to = to, cut = item.cut }
+  call("remoteCopy", params, function(r)
+    if type(r) ~= "table" or not r.exists then
+      return refresh(state)
+    end
+    vim.ui.select({ "Replace", "Cancel" }, { prompt = to .. " already exists. Replace it?" }, function(choice)
+      if choice == "Replace" then
+        params.overwrite = true
+        call("remoteCopy", params, function()
+          refresh(state)
+        end)
+      end
+    end)
+  end)
+end
+
+M.copy_to_clipboard = function(state)
+  local node = state.tree:get_node()
+  clipboard = { path = node.path, server = state.iremote_server, cut = false }
+  vim.notify("Copied " .. node.path .. " (p to paste)", vim.log.levels.INFO, { title = "iRemote" })
+end
+
+M.cut_to_clipboard = function(state)
+  local node = state.tree:get_node()
+  clipboard = { path = node.path, server = state.iremote_server, cut = true }
+  vim.notify("Cut " .. node.path .. " (p to paste)", vim.log.levels.INFO, { title = "iRemote" })
+end
+
+M.paste_from_clipboard = function(state)
+  if not clipboard then
+    return vim.notify("Nothing to paste: y copies, x cuts", vim.log.levels.WARN, { title = "iRemote" })
+  end
+  if clipboard.server ~= state.iremote_server then
+    return vim.notify("Paste into the same server (copying between servers is available in VS Code)", vim.log.levels.WARN, { title = "iRemote" })
+  end
+  local item = clipboard
+  if item.cut then
+    clipboard = nil
+  end
+  paste_one(state, item, parent_dir(state.tree:get_node()))
+end
+
+--- SSH session on this server, starting in the folder under the cursor.
+M.ssh_here = function(state)
+  require("iremote").ssh(state.iremote_server, parent_dir(state.tree:get_node()), source.anchor(state))
+end
+
+--- Copy to an edited path (a duplicate by default).
+M.copy_to = function(state)
+  local node = state.tree:get_node()
+  if node.extra and node.extra.is_root then
+    return
+  end
+  local stem, ext = node.path:match("^(.+)(%.[^./]+)$")
+  local default = stem and (stem .. " copy" .. ext) or (node.path .. " copy")
+  vim.ui.input({ prompt = "Copy to: ", default = default }, function(to)
+    if not to or to == "" or to == node.path then
+      return
+    end
+    paste_one(state, { path = node.path, server = state.iremote_server, cut = false }, vim.fs.dirname(to))
+  end)
+end
+
 M.copy_path = function(state)
   local node = state.tree:get_node()
   vim.fn.setreg("+", node.path)

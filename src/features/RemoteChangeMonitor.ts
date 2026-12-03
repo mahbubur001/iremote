@@ -134,7 +134,7 @@ export class RemoteChangeMonitor implements vscode.Disposable {
           );
           if (!ok) return;
         }
-        const result = await this.deployer.downloadFile(target, remotePath, doc.uri.fsPath);
+        const result = await this.deployer.downloadFile(target, remotePath, doc.uri.fsPath, undefined, { confirmed: true });
         if (result.failed.length) {
           log.error(`Downloading ${remotePath} from ${server.name} failed`, result.failed[0].error);
           void vscode.window.showErrorMessage(`Downloading "${posix.basename(remotePath)}" failed: ${errorMessage(result.failed[0].error)}`);

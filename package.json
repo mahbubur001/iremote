@@ -285,6 +285,51 @@
         "title": "Open SSH Session Here",
         "category": "iRemote",
         "icon": "$(terminal)"
+      },
+      {
+        "command": "iremote.excludePath",
+        "title": "Exclude Path",
+        "category": "iRemote"
+      },
+      {
+        "command": "iremote.includePath",
+        "title": "Include Path",
+        "category": "iRemote"
+      },
+      {
+        "command": "iremote.remote.excludePath",
+        "title": "Exclude Path",
+        "category": "iRemote"
+      },
+      {
+        "command": "iremote.remote.includePath",
+        "title": "Include Path",
+        "category": "iRemote"
+      },
+      {
+        "command": "iremote.remote.copy",
+        "title": "Copy",
+        "category": "iRemote"
+      },
+      {
+        "command": "iremote.remote.cut",
+        "title": "Cut",
+        "category": "iRemote"
+      },
+      {
+        "command": "iremote.remote.paste",
+        "title": "Paste",
+        "category": "iRemote"
+      },
+      {
+        "command": "iremote.remote.duplicate",
+        "title": "Duplicate",
+        "category": "iRemote"
+      },
+      {
+        "command": "iremote.uploadToServers",
+        "title": "Upload to Several Servers…",
+        "category": "iRemote"
       }
     ],
     "viewsContainers": {
@@ -412,6 +457,30 @@
         {
           "command": "iremote.remote.openSshSession",
           "when": "false"
+        },
+        {
+          "command": "iremote.remote.excludePath",
+          "when": "false"
+        },
+        {
+          "command": "iremote.remote.includePath",
+          "when": "false"
+        },
+        {
+          "command": "iremote.remote.copy",
+          "when": "false"
+        },
+        {
+          "command": "iremote.remote.cut",
+          "when": "false"
+        },
+        {
+          "command": "iremote.remote.paste",
+          "when": "false"
+        },
+        {
+          "command": "iremote.remote.duplicate",
+          "when": "false"
         }
       ],
       "explorer/context": [
@@ -483,6 +552,20 @@
         {
           "command": "iremote.openSettings",
           "group": "4_settings@3"
+        },
+        {
+          "command": "iremote.excludePath",
+          "group": "3_misc@2",
+          "when": "!(resourcePath in iremote.excludedLocalPaths)"
+        },
+        {
+          "command": "iremote.includePath",
+          "group": "3_misc@2",
+          "when": "resourcePath in iremote.excludedLocalPaths"
+        },
+        {
+          "command": "iremote.uploadToServers",
+          "group": "1_transfer@2.5"
         }
       ],
       "view/title": [
@@ -627,6 +710,36 @@
           "command": "iremote.remote.openSshSession",
           "when": "view == iremote.remoteHost && viewItem =~ /^remote-(server|dir|file).*ssh/",
           "group": "1_open@3"
+        },
+        {
+          "command": "iremote.remote.excludePath",
+          "when": "view == iremote.remoteHost && viewItem =~ /excludable/",
+          "group": "7_deploy@1"
+        },
+        {
+          "command": "iremote.remote.includePath",
+          "when": "view == iremote.remoteHost && viewItem =~ /excludedPath/",
+          "group": "7_deploy@1"
+        },
+        {
+          "command": "iremote.remote.cut",
+          "when": "view == iremote.remoteHost && viewItem =~ /^remote-(file|dir)/",
+          "group": "5_cutcopypaste@1"
+        },
+        {
+          "command": "iremote.remote.copy",
+          "when": "view == iremote.remoteHost && viewItem =~ /^remote-(file|dir)/",
+          "group": "5_cutcopypaste@2"
+        },
+        {
+          "command": "iremote.remote.paste",
+          "when": "view == iremote.remoteHost && viewItem =~ /^remote-(dir|server)/ && iremote.remoteClipboard",
+          "group": "5_cutcopypaste@3"
+        },
+        {
+          "command": "iremote.remote.duplicate",
+          "when": "view == iremote.remoteHost && viewItem =~ /^remote-(file|dir)/",
+          "group": "5_cutcopypaste@4"
         }
       ],
       "editor/title": [
@@ -736,7 +849,33 @@
           "icon": "remote"
         }
       ]
-    }
+    },
+    "keybindings": [
+      {
+        "command": "iremote.uploadTo",
+        "key": "ctrl+alt+shift+x",
+        "mac": "cmd+alt+shift+x",
+        "when": "!terminalFocus"
+      },
+      {
+        "command": "iremote.remote.copy",
+        "key": "ctrl+c",
+        "mac": "cmd+c",
+        "when": "focusedView == iremote.remoteHost && !inputFocus"
+      },
+      {
+        "command": "iremote.remote.cut",
+        "key": "ctrl+x",
+        "mac": "cmd+x",
+        "when": "focusedView == iremote.remoteHost && !inputFocus"
+      },
+      {
+        "command": "iremote.remote.paste",
+        "key": "ctrl+v",
+        "mac": "cmd+v",
+        "when": "focusedView == iremote.remoteHost && !inputFocus"
+      }
+    ]
   },
   "scripts": {
     "vscode:prepublish": "npm run build -- --production",

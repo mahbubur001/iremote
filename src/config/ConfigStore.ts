@@ -4,6 +4,7 @@ import { dirname } from 'node:path';
 import { PathMapper } from '../core/PathMapper';
 import type { DeploymentTarget } from '../core/Deployer';
 import { normalizeGlobalConfig, normalizeProjectConfig, toJson } from './normalize';
+import { editExcluded, localExcludeEntry, resolveLocalExclude, type ExcludeKind } from './excludes';
 import { defaultOptions, type GlobalConfigFile, type GlobalServer, type ProjectConfigFile, type ServerConfig } from './schema';
 
 export const CONFIG_RELATIVE_PATH = '.vscode/iremote.json';
@@ -116,6 +117,9 @@ export class ConfigStore implements vscode.Disposable {
     this.rewatch();
     await vscode.commands.executeCommand('setContext', 'iremote.hasServers', this.allServers().length > 0);
     await vscode.commands.executeCommand('setContext', 'iremote.hasDefaultServer', this._projects.some((p) => !!this.defaultServer(p)));
+    // Explorer menus offer "Include Path" for paths explicitly excluded on the project's default server.
+    const excluded = this._projects.flatMap((p) => (this.defaultServer(p)?.excludedLocal ?? []).map((e) => resolveLocalExclude(p.root, e)));
+    await vscode.commands.executeCommand('setContext', 'iremote.excludedLocalPaths', excluded);
     this.emitter.fire();
   }
 
@@ -199,6 +203,26 @@ export class ConfigStore implements vscode.Disposable {
     await this.writeJson(project.configUri, toJson(clean));
     await this.reload();
     if (created) this.createdEmitter.fire(this._projects.find((p) => p.root === project.root) ?? project);
+  }
+
+  /** Adds (`include` false) or removes a local path in the server's excluded paths for its project. */
+  async setLocalExcluded(server: ResolvedServer, localPath: string, include: boolean): Promise<void> {
+    const { project } = server;
+    const target = resolveLocalExclude(project.root, localPath);
+    const fold = (p: string) => (process.platform === 'win32' ? p.toLowerCase() : p);
+    const same = (e: string) => fold(resolveLocalExclude(project.root, e)) === fold(target);
+    await this.editExcludes(server, 'excludedLocal', localExcludeEntry(project.root, localPath), include, same);
+  }
+
+  /** Adds or removes a remote path in the server's excluded remote paths. */
+  async setRemoteExcluded(server: ResolvedServer, remotePath: string, include: boolean): Promise<void> {
+    const norm = (p: string) => p.replace(/\/+$/, '') || '/';
+    await this.editExcludes(server, 'excludedRemote', norm(remotePath), include, (e) => norm(e) === norm(remotePath));
+  }
+
+  private async editExcludes(server: ResolvedServer, kind: ExcludeKind, entry: string, include: boolean, same: (e: string) => boolean): Promise<void> {
+    const project = this._projects.find((p) => p.root === server.project.root) ?? server.project;
+    await this.saveProject(project, editExcluded(project.config, { id: server.id, global: server.scope === 'global' }, kind, entry, include, same));
   }
 
   async pinCertificate(serverId: string, fingerprint: string): Promise<void> {

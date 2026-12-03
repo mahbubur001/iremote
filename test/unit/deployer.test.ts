@@ -2,6 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdtempSync, mkdirSync, writeFileSync, existsSync, readFileSync, readdirSync, chmodSync, statSync, symlinkSync, lstatSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
+import { execFileSync } from 'node:child_process';
 import { join } from 'node:path';
 import { LocalClient } from '../../src/protocol/LocalClient';
 import { RemoteError } from '../../src/protocol/types';
@@ -10,14 +11,19 @@ import { ConnectionPool } from '../../src/core/ConnectionPool';
 import { TransferQueue } from '../../src/core/TransferQueue';
 import { StateCache } from '../../src/core/StateCache';
 import { SyncEngine } from '../../src/core/SyncEngine';
-import { Deployer, type DeploymentTarget } from '../../src/core/Deployer';
+import { Deployer, type ConflictInfo, type DeployHooks, type DeploymentTarget } from '../../src/core/Deployer';
 import { PathMapper } from '../../src/core/PathMapper';
 import { defaultOptions, type ServerConfig } from '../../src/config/schema';
 
 const slash = (p: string) => p.replace(/\\/g, '/');
 
 /** A project and a `local` server folder, wired to a Deployer. */
-const setup = async (server: Partial<ServerConfig> = {}, excludeNames: string[] = []) => {
+const setup = async (
+  server: Partial<ServerConfig> = {},
+  excludeNames: string[] = [],
+  onConflict: DeployHooks['onConflict'] = async () => 'overwrite',
+  trashLocal?: DeployHooks['trashLocal'],
+) => {
   const base = mkdtempSync(join(tmpdir(), 'iremote-deployer-'));
   const project = join(base, 'project');
   const remote = join(base, 'remote');
@@ -41,7 +47,7 @@ const setup = async (server: Partial<ServerConfig> = {}, excludeNames: string[] 
   const cache = new StateCache(join(base, 'state.json'));
   await cache.load();
   const logs: string[] = [];
-  const deployer = new Deployer(queue, cache, { onConflict: async () => 'overwrite', log: (m) => logs.push(m) }, () => pool);
+  const deployer = new Deployer(queue, cache, { onConflict, log: (m) => logs.push(m), trashLocal }, () => pool);
   const write = (root: string, rel: string, data = 'x') => {
     mkdirSync(join(root, rel, '..'), { recursive: true });
     writeFileSync(join(root, rel), data);
@@ -206,4 +212,152 @@ test('sync proposes deleting on the other side when a synchronized file was dele
   assert.equal(action('changed-after.php'), 'download');
   assert.equal(action('never-synced.php'), 'download');
   await pool.dispose();
+});
+
+test('a download asks before replacing a local file changed since the last transfer', async () => {
+  const asked: ConflictInfo[] = [];
+  let answer: 'overwrite' | 'skip' = 'skip';
+  const { project, remote, target, deployer, write, rp } = await setup({}, [], async (info) => (asked.push(info), answer));
+  write(project, 'a.php', 'v1');
+  await deployer.upload(target, [join(project, 'a.php')], false);
+  write(remote, 'a.php', 'server edit');
+  // Local unchanged since the upload: no question.
+  let r = await deployer.download(target, [rp('a.php')]);
+  assert.deepEqual([r.transferred, asked.length], [1, 0]);
+
+  write(remote, 'a.php', 'server edit 2');
+  write(project, 'a.php', 'my local edit!');
+  r = await deployer.download(target, [rp('a.php')]);
+  assert.deepEqual([r.transferred, r.skipped, asked.length, asked[0].direction], [0, 1, 1, 'download']);
+  assert.equal(readFileSync(join(project, 'a.php'), 'utf8'), 'my local edit!');
+
+  answer = 'overwrite';
+  r = await deployer.download(target, [rp('a.php')]);
+  assert.equal(r.transferred, 1);
+  assert.equal(readFileSync(join(project, 'a.php'), 'utf8'), 'server edit 2');
+
+  // Already confirmed elsewhere (Sync, remote-change notice), or the option is off: no question.
+  write(project, 'a.php', 'edit again');
+  write(remote, 'a.php', 'server edit 3');
+  await deployer.downloadFile(target, rp('a.php'), join(project, 'a.php'), undefined, { confirmed: true });
+  assert.equal(asked.length, 2);
+  target.options = { ...target.options, confirmLocalOverwrite: false };
+  write(project, 'a.php', 'edit once more');
+  write(remote, 'a.php', 'server edit 4');
+  await deployer.download(target, [rp('a.php')]);
+  assert.equal(asked.length, 2);
+  assert.equal(readFileSync(join(project, 'a.php'), 'utf8'), 'server edit 4');
+});
+
+test('copyRemote copies files and folders, refuses to replace unless asked, and never into itself', async () => {
+  const { remote, target, deployer, write, rp } = await setup();
+  write(remote, 'a/index.php', 'A');
+  write(remote, 'a/lib/x.php', 'X');
+  write(remote, 'b/index.php', 'B');
+  if (process.platform !== 'win32') chmodSync(join(remote, 'a/index.php'), 0o640);
+  await deployer.copyRemote(target, rp('a'), target, rp('c'), { overwrite: false });
+  assert.equal(readFileSync(join(remote, 'c/lib/x.php'), 'utf8'), 'X');
+  if (process.platform !== 'win32') assert.equal(statSync(join(remote, 'c/index.php')).mode & 0o777, 0o640);
+  await assert.rejects(deployer.copyRemote(target, rp('a/index.php'), target, rp('b/index.php'), { overwrite: false }), /already exists/);
+  assert.equal(readFileSync(join(remote, 'b/index.php'), 'utf8'), 'B');
+  await deployer.copyRemote(target, rp('a/index.php'), target, rp('b/index.php'), { overwrite: true });
+  assert.equal(readFileSync(join(remote, 'b/index.php'), 'utf8'), 'A');
+  // Replacing a folder replaces it (no merge with the old content).
+  write(remote, 'b/old.txt', 'old');
+  await deployer.copyRemote(target, rp('a'), target, rp('b'), { overwrite: true });
+  assert.ok(!existsSync(join(remote, 'b/old.txt')));
+  await assert.rejects(deployer.copyRemote(target, rp('a'), target, rp('a/lib/a'), { overwrite: false }), /into itself/);
+});
+
+test('folder upload and download delete target items whose source no longer exists (option on)', async () => {
+  const trashed: string[] = [];
+  let allow = true;
+  const trash: DeployHooks['trashLocal'] = async (paths, confirm) => {
+    assert.equal(confirm, true);
+    if (!allow) return [];
+    paths.forEach((p) => (rmSync(p, { recursive: true }), trashed.push(p)));
+    return paths;
+  };
+  const { project, remote, target, deployer, write, rp } = await setup({}, ['*.log'], undefined, trash);
+  write(project, 'site/a.php', 'a');
+  write(remote, 'site/stale.php', 'stale');
+  write(remote, 'site/old/dir.php', 'old');
+  write(remote, 'site/server.log', 'excluded by name');
+  // Option off: nothing is deleted.
+  let r = await deployer.upload(target, [join(project, 'site')], false);
+  assert.deepEqual([r.transferred, r.deleted], [1, 0]);
+  assert.ok(existsSync(join(remote, 'site/stale.php')));
+
+  target.options = { ...target.options, deleteMissingTargets: true };
+  r = await deployer.upload(target, [join(project, 'site')], false);
+  assert.equal(r.deleted, 2);
+  assert.deepEqual(readdirSync(join(remote, 'site')).sort(), ['a.php', 'server.log']);
+
+  // Download: local items missing on the server go to the trash, after confirmation.
+  write(project, 'site/local-only.php', 'x');
+  write(project, 'site/tmp/cache.php', 'x');
+  write(project, 'site/debug.log', 'excluded');
+  allow = false;
+  r = await deployer.download(target, [rp('site')]);
+  assert.equal(r.deleted, 0);
+  assert.ok(existsSync(join(project, 'site/local-only.php')));
+  allow = true;
+  r = await deployer.download(target, [rp('site')]);
+  assert.equal(r.deleted, 2);
+  assert.deepEqual(trashed.map((p) => p.slice(project.length + 1).replace(/\\/g, '/')).sort(), ['site/local-only.php', 'site/tmp']);
+  assert.ok(existsSync(join(project, 'site/debug.log')));
+});
+
+const hasRsync = (() => {
+  try {
+    execFileSync('rsync', ['--version'], { stdio: 'ignore' });
+    return process.platform !== 'win32';
+  } catch {
+    return false;
+  }
+})();
+
+test('"Use rsync" transfers folders with rsync, keeps excludes and records state', { skip: !hasRsync && 'rsync not available' }, async () => {
+  const trashed: string[] = [];
+  const { base, project, remote, target, deployer, write, rp } = await setup({ type: 'sftp', host: 'fake', auth: 'agent' }, ['*.log'], undefined, async (paths) => {
+    paths.forEach((p) => (rmSync(p, { recursive: true }), trashed.push(p)));
+    return paths;
+  });
+  // Stand-in for ssh: drops the options and the host, runs rsync's remote side locally.
+  const fakeSsh = join(base, 'fake-ssh');
+  writeFileSync(fakeSsh, '#!/bin/sh\nwhile [ $# -gt 0 ]; do case "$1" in -o|-p|-i|-J) shift 2;; -*) shift;; *) break;; esac; done\nshift\nexec sh -c "$*"\n', { mode: 0o755 });
+  deployer.sshCommand = fakeSsh;
+  target.options = { ...target.options, useRsync: true, rsyncOptions: '-rt' };
+  target.server.excludedLocal = ['site/private'];
+  target.mapper = new PathMapper(project, target.server, ['*.log']);
+  write(project, 'site/a.php', 'a');
+  write(project, 'site/lib/b.php', 'b');
+  write(project, 'site/debug.log', 'excluded by name');
+  write(project, 'site/private/secret.php', 'excluded path');
+
+  let r = await deployer.upload(target, [join(project, 'site')], false);
+  assert.deepEqual([r.transferred, r.failed.length], [2, 0], JSON.stringify(r.failed));
+  assert.equal(readFileSync(join(remote, 'site/lib/b.php'), 'utf8'), 'b');
+  assert.ok(!existsSync(join(remote, 'site/debug.log')));
+  assert.ok(!existsSync(join(remote, 'site/private')));
+  // Recorded: a second run reports everything up to date.
+  r = await deployer.upload(target, [join(project, 'site')], false);
+  assert.deepEqual([r.transferred, r.upToDate], [0, 2]);
+
+  // Delete missing targets: rsync --delete on upload (excluded server files stay).
+  write(remote, 'site/stale.php', 'stale');
+  write(remote, 'site/server.log', 'kept: excluded');
+  target.options = { ...target.options, deleteMissingTargets: true };
+  await deployer.upload(target, [join(project, 'site')], false);
+  assert.ok(!existsSync(join(remote, 'site/stale.php')));
+  assert.ok(existsSync(join(remote, 'site/server.log')));
+
+  // Download: rsync brings server changes; local-only files go to the trash hook, not rsync --delete.
+  write(remote, 'site/a.php', 'changed on the server');
+  write(project, 'site/local-only.php', 'x');
+  r = await deployer.download(target, [rp('site')]);
+  assert.equal(r.failed.length, 0, JSON.stringify(r.failed));
+  assert.equal(readFileSync(join(project, 'site/a.php'), 'utf8'), 'changed on the server');
+  assert.deepEqual(trashed.map((p) => p.slice(project.length + 1)), ['site/local-only.php']);
+  assert.ok(deployer.isOwnLocalWrite(join(project, 'site/a.php')), 'auto-upload must not echo rsync downloads');
 });

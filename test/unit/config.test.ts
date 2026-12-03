@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { createHmac, randomBytes } from 'node:crypto';
 import { normalizeProjectConfig, toJson } from '../../src/config/normalize';
 import { mergeGlobalServers } from '../../src/config/globalServers';
+import { editExcluded, localExcludeEntry, resolveLocalExclude } from '../../src/config/excludes';
 import type { GlobalServer } from '../../src/config/schema';
 import { HostKeyTrust, type HostKeyQuestion, type TrustedKeys } from '../../src/config/HostKeyTrust';
 import { hostKeyAlgorithms } from '../../src/protocol/SftpClient';
@@ -120,4 +121,21 @@ test('hostKeyAlgorithms negotiates already-known key types first', () => {
   assert.deepEqual(hostKeyAlgorithms(['ssh-rsa'])?.slice(0, 3), ['rsa-sha2-512', 'rsa-sha2-256', 'ssh-rsa']);
   assert.equal(hostKeyAlgorithms(['ssh-rsa'])?.[3], 'ssh-ed25519');
   assert.deepEqual(hostKeyAlgorithms(['ecdsa-sha2-nistp256', 'sk-unknown'])?.[0], 'ecdsa-sha2-nistp256');
+});
+
+test('editExcluded adds and removes excluded paths for project and global servers', () => {
+  const base = normalizeProjectConfig({
+    version: 1,
+    servers: [{ id: 'p', name: 'P', type: 'local', rootPath: '/', excludedLocal: ['logs'], mappings: [{ local: '', remote: '/' }] }],
+    globalServerData: {},
+  });
+  const added = editExcluded(base, { id: 'p', global: false }, 'excludedLocal', 'cache', false);
+  assert.deepEqual(added.servers[0].excludedLocal, ['logs', 'cache']);
+  assert.deepEqual(editExcluded(added, { id: 'p', global: false }, 'excludedLocal', 'logs', true).servers[0].excludedLocal, ['cache']);
+  const g = editExcluded(base, { id: 'shared', global: true }, 'excludedRemote', '/var/www/uploads', false);
+  assert.deepEqual(g.globalServerData?.shared.excludedRemote, ['/var/www/uploads']);
+  assert.equal(localExcludeEntry('/proj', '/proj/a/b', 'linux'), 'a/b');
+  assert.equal(localExcludeEntry('C:\\proj', 'C:\\proj\\a\\b', 'win32'), 'a/b');
+  assert.equal(localExcludeEntry('/proj', '/elsewhere/x', 'linux'), '/elsewhere/x');
+  assert.equal(resolveLocalExclude('/proj', 'a/b', 'linux'), '/proj/a/b');
 });

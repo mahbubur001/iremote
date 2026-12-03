@@ -181,6 +181,26 @@ for (const b of backends) {
       assert.equal(cache.get(target.server.id, `${remoteRoot}/src/lib/util.php`), undefined);
     });
 
+    test('copyRemote duplicates files and folders on the server', async () => {
+      const src = `${remoteRoot}/copy-src`;
+      await pool.use(async (c) => {
+        await c.mkdirp(`${src}/lib`);
+        await c.writeFile(`${src}/lib/util.php`, Buffer.from('<?php // util'));
+        await c.writeFile(`${src}/app.php`, Buffer.from('<?php // app'));
+        await c.writeFile(`${remoteRoot}/copy-one.php`, Buffer.from('<?php echo 1;'));
+      });
+      for (const shell of b.type === 'sftp' ? [true, false] : [false]) {
+        target.server.allowShellCommands = shell;
+        const dst = `${remoteRoot}/copy-${shell ? 'cp' : 'stream'}`;
+        await deployer.copyRemote(target, src, target, dst, { overwrite: false });
+        assert.equal((await pool.use((c) => c.readFile(`${dst}/lib/util.php`))).toString(), '<?php // util');
+        await assert.rejects(deployer.copyRemote(target, `${remoteRoot}/copy-one.php`, target, `${dst}/app.php`, { overwrite: false }), /already exists/);
+        await deployer.copyRemote(target, `${remoteRoot}/copy-one.php`, target, `${dst}/app.php`, { overwrite: true });
+        assert.equal((await pool.use((c) => c.readFile(`${dst}/app.php`))).toString(), '<?php echo 1;');
+      }
+      target.server.allowShellCommands = false;
+    });
+
     test('download of a remote folder recreates the local tree', async () => {
       await pool.use(async (c) => {
         await c.mkdirp(`${remoteRoot}/assets/img`);

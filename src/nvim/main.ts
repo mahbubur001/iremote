@@ -18,7 +18,9 @@ import { detectKeychain } from './keychain';
 import { NvimConfig, defaultGlobalServersFile, type NvimServer } from './NvimConfig';
 import { NvimCredentials, confirm } from './NvimCredentials';
 import { Rpc } from './rpc';
-import { fetchToTemp, projectFor, remotePathFor, resolveTarget, summary, type Context } from './context';
+import { registerSsh } from './ssh';
+import { moveToTrash } from './trash';
+import { fetchToTemp, projectFor, remotePathFor, resolveTarget, setExcluded, summary, type Context } from './context';
 import { registerRemote } from './remote';
 import { registerSync } from './sync';
 import { registerAutoUpload } from './autoUpload';
@@ -53,10 +55,11 @@ const createConflictPrompt = (queue: TransferQueue) => {
     const name = basename(info.localPath);
     for (;;) {
       const modified = info.remote.mtime ? new Date(info.remote.mtime).toLocaleString() : 'unknown';
+      const upload = info.direction === 'upload';
       const choice = await confirm(
         rpc,
-        `"${name}" on ${info.target.server.name} has changed.`,
-        `${info.reason}\nRemote: ${info.remotePath}\nModified: ${modified}, ${info.remote.size} bytes\nUploading will overwrite the remote version.`,
+        upload ? `"${name}" on ${info.target.server.name} has changed.` : `Your local "${name}" has changes.`,
+        `${info.reason}\nRemote: ${info.remotePath}\nModified: ${modified}, ${info.remote.size} bytes\n${upload ? 'Uploading will overwrite the remote version.' : 'Downloading will overwrite your local version.'}`,
         ['Overwrite', 'Compare', 'Skip'],
       );
       if (choice === 'Compare') {
@@ -67,7 +70,7 @@ const createConflictPrompt = (queue: TransferQueue) => {
       if (choice === 'Overwrite') return 'overwrite';
       if (choice === 'Skip') return 'skip';
       void queue.cancel(info.target.server.id);
-      throw new RemoteError('Cancelled', 'Upload cancelled.');
+      throw new RemoteError('Cancelled', upload ? 'Upload cancelled.' : 'Download cancelled.');
     }
   };
   return (info: ConflictInfo): Promise<ConflictDecision> => {
@@ -80,6 +83,7 @@ const createConflictPrompt = (queue: TransferQueue) => {
 registerRemote(rpc, ready);
 registerSync(rpc, ready);
 registerSettings(rpc, ready);
+registerSsh(rpc, ready);
 const autoUpload = registerAutoUpload(rpc, ready);
 
 rpc.on('initialize', async (p: InitParams) => {
@@ -122,9 +126,25 @@ rpc.on('initialize', async (p: InitParams) => {
   queue.on('idle', () => rpc.notify('idle', {}));
   const cache = new StateCache(join(p.stateDir, 'sync-state.json'));
   await cache.load();
-  const deployer = new Deployer(queue, cache, { onConflict: createConflictPrompt(queue), log: (m) => log.info(m) }, (id) => servers.poolById(id));
+  const trashLocal = async (paths: string[], ask: boolean): Promise<string[]> => {
+    if (ask) {
+      const shown = paths.slice(0, 8).join('\n') + (paths.length > 8 ? `\n… and ${paths.length - 8} more` : '');
+      if ((await confirm(rpc, `Move ${paths.length} local item(s) that no longer exist on the server to the trash?`, shown, ['Move to Trash', 'Cancel'])) !== 'Move to Trash') return [];
+    }
+    const removed: string[] = [];
+    for (const p of paths) {
+      try {
+        await moveToTrash(p);
+        removed.push(p);
+      } catch (e) {
+        log.error(`Moving ${p} to the trash failed`, e);
+      }
+    }
+    return removed;
+  };
+  const deployer = new Deployer(queue, cache, { onConflict: createConflictPrompt(queue), log: (m) => log.info(m), trashLocal }, (id) => servers.poolById(id));
   const tmpRoot = await fs.mkdtemp(join(tmpdir(), 'iremote-nvim-'));
-  ctx = { rpc, config, credentials, servers, queue, cache, deployer, sync: new SyncEngine(deployer, cache), tmpRoot, editorSaves: new Map() };
+  ctx = { rpc, config, credentials, servers, queue, cache, deployer, sync: new SyncEngine(deployer, cache), tmpRoot, stateDir: p.stateDir, editorSaves: new Map() };
   config.onDidChange(() => {
     autoUpload.rewatch();
     rpc.notify('configChanged', {});
@@ -236,7 +256,15 @@ rpc.on('localRemoteCheck', async ({ paths }: { paths: string[] }) => {
 rpc.on('downloadReplacing', async ({ path }: { path: string }) => {
   const c = ready();
   const { server, target } = await resolveTarget(c, path);
-  return summary(server, await c.deployer.downloadFile(target, remotePathFor(target, path), path));
+  return summary(server, await c.deployer.downloadFile(target, remotePathFor(target, path), path, undefined, { confirmed: true }));
+});
+
+/** Deployment > Exclude Path / Include Path for local files (default server unless `serverId`). */
+rpc.on('setExcluded', async ({ path, include, serverId }: { path: string; include: boolean; serverId?: string }) => {
+  const c = ready();
+  const { server } = await resolveTarget(c, path, serverId);
+  await setExcluded(c, server, 'excludedLocal', path, include);
+  return { server: server.name };
 });
 
 rpc.on('fetchRemote', async ({ path, serverId }: { path: string; serverId?: string }) => {

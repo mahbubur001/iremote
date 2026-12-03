@@ -5,7 +5,8 @@ import type { Services } from '../services';
 import type { Project } from '../config/ConfigStore';
 import type { AutoUploadMode } from '../config/schema';
 import { remoteUri } from '../fs/uri';
-import { defaultOrPick, groupByProject, guarded, pickServer, reportResult, resolveTargets } from './helpers';
+import { defaultOrPick, groupByProject, guarded, pickServer, pickServers, reportResult, resolveTargets } from './helpers';
+import { errorMessage, isRemoteError } from '../protocol/types';
 import { SyncPanel } from '../webviews/SyncPanel';
 import { SettingsPanel } from '../webviews/SettingsPanel';
 
@@ -13,6 +14,30 @@ const noTargets = () => void vscode.window.showInformationMessage('Select a file
 
 export const registerDeploymentCommands = (s: Services): vscode.Disposable[] => {
   const { config, deployer, queue, servers, tree } = s;
+
+  /** Upload to a group of servers in parallel; each server reports its own result. */
+  const uploadToMany = async (uri?: vscode.Uri, uris?: vscode.Uri[]) => {
+    const groups = groupByProject(config, resolveTargets(uri, uris));
+    if (groups.size === 0) return noTargets();
+    for (const [project, paths] of groups) {
+      const chosen = await pickServers(config, project, s.context.workspaceState, 'Upload to these servers…', (sv) =>
+        paths.some((p) => !!config.target(sv).mapper.toRemote(p)),
+      );
+      await Promise.all(
+        chosen.map(async (server) => {
+          const target = config.target(server);
+          try {
+            const result = await vscode.window.withProgress({ location: vscode.ProgressLocation.Window, title: `Uploading to ${server.name}` }, () =>
+              deployer.upload(target, paths, target.options.warnOnNewerRemote !== 'none'),
+            );
+            reportResult('Uploaded', server, result);
+          } catch (e) {
+            if (!isRemoteError(e, 'Cancelled')) void vscode.window.showErrorMessage(`Upload to ${server.name} failed: ${errorMessage(e)}`);
+          }
+        }),
+      );
+    }
+  };
 
   const upload = async (useDefault: boolean, uri?: vscode.Uri, uris?: vscode.Uri[]) => {
     const groups = groupByProject(config, resolveTargets(uri, uris));
@@ -102,6 +127,7 @@ export const registerDeploymentCommands = (s: Services): vscode.Disposable[] => 
   return [
     vscode.commands.registerCommand('iremote.uploadToDefault', guarded('Upload', (u?: vscode.Uri, us?: vscode.Uri[]) => upload(true, u, us))),
     vscode.commands.registerCommand('iremote.uploadTo', guarded('Upload', (u?: vscode.Uri, us?: vscode.Uri[]) => upload(false, u, us))),
+    vscode.commands.registerCommand('iremote.uploadToServers', guarded('Upload', (u?: vscode.Uri, us?: vscode.Uri[]) => uploadToMany(u, us))),
     vscode.commands.registerCommand('iremote.downloadFromDefault', guarded('Download', (u?: vscode.Uri, us?: vscode.Uri[]) => download(true, u, us))),
     vscode.commands.registerCommand('iremote.downloadFrom', guarded('Download', (u?: vscode.Uri, us?: vscode.Uri[]) => download(false, u, us))),
     vscode.commands.registerCommand('iremote.compareWithDeployed', guarded('Compare', (u?: vscode.Uri) => compare(true, u))),
@@ -185,6 +211,23 @@ export const registerDeploymentCommands = (s: Services): vscode.Disposable[] => 
           await tree.reveal(server, remote, st);
         }
       }),
+    ),
+
+    ...(['excludePath', 'includePath'] as const).map((cmd) =>
+      vscode.commands.registerCommand(
+        `iremote.${cmd}`,
+        guarded(cmd === 'excludePath' ? 'Exclude path' : 'Include path', async (uri?: vscode.Uri, uris?: vscode.Uri[]) => {
+          const groups = groupByProject(config, resolveTargets(uri, uris));
+          if (groups.size === 0) return noTargets();
+          for (const [project, paths] of groups) {
+            const server = await defaultOrPick(config, project, cmd === 'excludePath' ? 'Exclude from deployment to…' : 'Include in deployment to…');
+            if (!server) continue;
+            for (const p of paths) await config.setLocalExcluded(server, p, cmd === 'includePath');
+            const what = paths.length === 1 ? `"${basename(paths[0])}"` : `${paths.length} paths`;
+            vscode.window.setStatusBarMessage(`$(check) ${what} ${cmd === 'excludePath' ? 'excluded from' : 'included in'} deployment to ${server.name}`, 4000);
+          }
+        }),
+      ),
     ),
 
     vscode.commands.registerCommand(

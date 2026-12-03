@@ -27,7 +27,7 @@ export class RemoteHostTree implements vscode.TreeDataProvider<RemoteNode>, vsco
   private readonly emitter = new vscode.EventEmitter<RemoteNode | undefined>();
   readonly onDidChangeTreeData = this.emitter.event;
   readonly dropMimeTypes = [TREE_MIME, 'text/uri-list'];
-  readonly dragMimeTypes = [TREE_MIME];
+  readonly dragMimeTypes = [TREE_MIME, 'text/uri-list'];
 
   private readonly disposables: vscode.Disposable[] = [];
   private readonly view: vscode.TreeView<RemoteNode>;
@@ -123,7 +123,16 @@ export class RemoteHostTree implements vscode.TreeDataProvider<RemoteNode>, vsco
     const excluded = target.mapper.isRemoteExcluded(path);
     const mapped = !!local && !excluded;
     const web = !!target.mapper.webUrlForRemote(path);
-    item.contextValue = [dir ? 'remote-dir' : 'remote-file', mapped ? 'mapped' : '', web ? 'web' : '', server.type !== 'webdav' ? 'chmod' : '', server.type === 'sftp' ? 'ssh' : '']
+    // "Include Path" for paths listed in the excluded remote paths, "Exclude Path" for the others.
+    const listed = server.excludedRemote.some((e) => (e.replace(/\/+$/, '') || '/') === path);
+    item.contextValue = [
+      dir ? 'remote-dir' : 'remote-file',
+      mapped ? 'mapped' : '',
+      web ? 'web' : '',
+      server.type !== 'webdav' ? 'chmod' : '',
+      server.type === 'sftp' ? 'ssh' : '',
+      listed ? 'excludedPath' : excluded ? '' : 'excludable',
+    ]
       .filter(Boolean)
       .join(';');
     const mtime = stat.mtime ? new Date(stat.mtime).toLocaleString() : 'unknown';
@@ -182,7 +191,11 @@ export class RemoteHostTree implements vscode.TreeDataProvider<RemoteNode>, vsco
 
   handleDrag(source: readonly RemoteNode[], data: vscode.DataTransfer): void {
     const entries = source.filter((n): n is Extract<RemoteNode, { kind: 'entry' }> => n.kind === 'entry');
-    if (entries.length) data.set(TREE_MIME, new vscode.DataTransferItem(entries.map((e) => ({ serverId: e.server.id, path: e.path }))));
+    if (!entries.length) return;
+    data.set(TREE_MIME, new vscode.DataTransferItem(entries.map((e) => ({ serverId: e.server.id, path: e.path }))));
+    // Dropped on the Explorer the iremote:// resources are copied through the remote file system (= download); dropped
+    // on the editor area they open.
+    data.set('text/uri-list', new vscode.DataTransferItem(entries.map((e) => remoteUri(e.server.id, e.path).toString()).join('\r\n')));
   }
 
   async handleDrop(target: RemoteNode | undefined, data: vscode.DataTransfer): Promise<void> {

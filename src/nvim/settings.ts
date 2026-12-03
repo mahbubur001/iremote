@@ -2,8 +2,16 @@
  * Deployment settings dialog for Neovim (PhpStorm: Settings → Deployment): read the project configuration, save an
  * edited copy (validated by the same normalizer as VS Code), test a server before saving, and manage its secrets.
  */
-import { normalizeProjectConfig, normalizeServer } from '../config/normalize';
-import { SERVER_TYPE_LABELS, defaultOptions, defaultPort, type ProjectConfigFile } from '../config/schema';
+import { normalizeGlobalConfig, normalizeProjectConfig, normalizeServer } from '../config/normalize';
+import { mergeGlobalServers } from '../config/globalServers';
+import type { RemoteClient } from '../protocol/types';
+import { SERVER_TYPE_LABELS, defaultOptions, defaultPort, type GlobalServer, type ProjectConfigFile } from '../config/schema';
+
+/** Connection settings of a global server (its mappings and excluded paths stay per project). */
+const connectionOnly = (s: Record<string, unknown>): GlobalServer => {
+  const { mappings: _m, excludedLocal: _l, excludedRemote: _r, scope: _s, project: _p, ...rest } = s;
+  return rest as unknown as GlobalServer;
+};
 import { errorMessage } from '../protocol/types';
 import type { SecretKind } from '../config/CredentialProvider';
 import type { Context } from './context';
@@ -18,7 +26,7 @@ export const registerSettings = (rpc: Rpc, getCtx: () => Context): void => {
       root: project.root,
       configPath: project.configPath,
       config: project.config,
-      // Global (IDE-level) servers: connection is edited in VS Code; mappings/excludes are per project.
+      // Global (IDE-level) servers, shared with VS Code; mappings/excludes are per project (globalServerData).
       globalServers: globals.map(({ project: _p, scope: _s, ...rest }) => rest),
       problems: project.errors,
       typeLabels: SERVER_TYPE_LABELS,
@@ -27,15 +35,54 @@ export const registerSettings = (rpc: Rpc, getCtx: () => Context): void => {
     };
   });
 
-  rpc.on('configSave', async ({ root, config }: { root: string; config: ProjectConfigFile }) => {
-    const ctx = getCtx();
-    const project = await ctx.config.ensureProject(root);
+  /**
+   * Saves the project file and, when given, the global servers: only the ones added, changed or removed in this dialog
+   * (compared with `openedGlobals`) are applied to servers.json as it is on disk now, so VS Code's edits survive.
+   */
+  rpc.on(
+    'configSave',
+    async ({ root, config, globals, openedGlobals }: { root: string; config: ProjectConfigFile; globals?: Record<string, unknown>[]; openedGlobals?: Record<string, unknown>[] }) => {
+      const ctx = getCtx();
+      const project = await ctx.config.ensureProject(root);
+      const errors: string[] = [];
+      normalizeProjectConfig(config, errors);
+      if (globals) normalizeGlobalConfig({ version: 1, servers: globals.map(connectionOnly) }, errors);
+      if (errors.length) return { saved: false, errors };
+      if (globals) {
+        const edited = globals.map(connectionOnly);
+        const opened = (openedGlobals ?? []).map(connectionOnly);
+        await ctx.config.updateGlobal((onDisk) => mergeGlobalServers(onDisk, opened, edited));
+      }
+      await ctx.config.saveProject(project, config);
+      return { saved: true, errors: [], configPath: project.configPath };
+    },
+  );
+
+  /** Runs `fn` on a one-off connection made from a (possibly unsaved) server definition. */
+  const withServer = async <T>(server: Record<string, unknown>, fn: (c: RemoteClient) => Promise<T>): Promise<T> => {
     const errors: string[] = [];
-    normalizeProjectConfig(config, errors);
-    if (errors.length) return { saved: false, errors };
-    await ctx.config.saveProject(project, config);
-    return { saved: true, errors: [], configPath: project.configPath };
-  });
+    const s = normalizeServer(server, 0, errors);
+    if (!s) throw new Error(errors.join('; ') || 'Invalid server definition.');
+    const conn = await getCtx().servers.connectClient(s);
+    try {
+      return await fn(conn.client);
+    } finally {
+      await conn.client.close().catch(() => undefined);
+      conn.cleanup?.();
+    }
+  };
+
+  /** "Autodetect": the folder the server puts the user in after login. */
+  rpc.on('detectRoot', ({ server }: { server: Record<string, unknown> }) => withServer(server, (c) => c.homeDir()));
+
+  /** Folders of a server path (home folder when empty), for picking the root path. */
+  rpc.on('browseRemote', ({ server, path }: { server: Record<string, unknown>; path?: string }) =>
+    withServer(server, async (c) => {
+      const dir = path || (await c.homeDir());
+      const dirs = (await c.list(dir)).filter((e) => e.type === 'dir' || e.targetType === 'dir').map((e) => e.name);
+      return { path: dir, dirs: dirs.sort((a, b) => a.localeCompare(b)) };
+    }),
+  );
 
   /** Connects with the (possibly unsaved) server definition and lists its root path. */
   rpc.on('testConnection', async ({ server }: { server: Record<string, unknown> }) => {

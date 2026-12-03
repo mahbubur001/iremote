@@ -79,6 +79,21 @@ export class PathMapper {
     return this.mappings.map((m) => m.local);
   }
 
+  /** Excluded local paths, absolute with "/" (rsync excludes). */
+  get excludedLocalPaths(): string[] {
+    return this.excludedLocal;
+  }
+
+  /** Excluded remote paths, absolute. */
+  get excludedRemotePaths(): string[] {
+    return this.excludedRemote;
+  }
+
+  /** Exclude-by-name patterns. */
+  get excludeNamePatterns(): string[] {
+    return this.excludeNames;
+  }
+
   private matchLocal(localPath: string): { m: ResolvedMapping; rel: string } | undefined {
     const p = toSlash(localPath);
     let best: { m: ResolvedMapping; rel: string } | undefined;

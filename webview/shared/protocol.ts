@@ -50,6 +50,11 @@ export interface UiOptions {
   excludeNames: string[];
   confirmRemoteDelete: boolean;
   overwriteUpToDate: boolean;
+  confirmLocalOverwrite: boolean;
+  deleteMissingTargets: boolean;
+  useRsync: boolean;
+  rsyncPath: string;
+  rsyncOptions: string;
   notifyRemoteChanges: boolean;
   concurrency: number;
 }

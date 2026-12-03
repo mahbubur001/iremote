@@ -5,6 +5,7 @@ import { posix } from 'node:path';
 import { TLSSocket, type ConnectionOptions } from 'node:tls';
 import type { Socket } from 'node:net';
 import { isIP } from 'node:net';
+import { enterActiveMode } from './FtpActiveMode';
 import {
   RemoteError,
   type Capabilities,
@@ -24,6 +25,8 @@ export interface FtpOptions {
   allowUntrustedCertificate: boolean;
   trustedCertificateFingerprint?: string;
   encoding?: StringEncoding;
+  /** false = active mode (PORT / EPRT): the server connects back for every transfer. Default passive. */
+  passive?: boolean;
 }
 
 const EMPTY_TLS13_UPLOAD_WAIT_MS = 1000;
@@ -92,6 +95,7 @@ export class FtpClient implements RemoteClient {
    */
   private secure = false;
   private readonly knownDirs = new Set<string>();
+  private acceptedFingerprint?: string;
 
   constructor(
     private readonly opts: FtpOptions,
@@ -134,11 +138,10 @@ export class FtpClient implements RemoteClient {
    */
   private guardDataConnections(client: Client): void {
     const ftp = client.ftp;
-    const accepted = (ftp.socket as TLSSocket).getPeerCertificate()?.fingerprint256;
+    this.acceptedFingerprint = (ftp.socket as TLSSocket).getPeerCertificate()?.fingerprint256;
     const accessor = Object.getOwnPropertyDescriptor(Object.getPrototypeOf(ftp), 'dataSocket');
     const { get, set } = accessor ?? {};
     if (!get || !set) throw new RemoteError('Unsupported', 'Cannot verify FTPS data connections with this basic-ftp version.');
-    const host = this.opts.host;
     Object.defineProperty(ftp, 'dataSocket', {
       configurable: true,
       get: () => get.call(ftp),
@@ -146,15 +149,25 @@ export class FtpClient implements RemoteClient {
         set.call(ftp, socket);
         if (!(socket instanceof TLSSocket)) return;
         socket.once('secureConnect', () => {
-          if (socket.isSessionReused() || socket.authorized) return;
-          const fingerprint = socket.getPeerCertificate()?.fingerprint256;
-          if (fingerprint && fingerprint === accepted) return;
-          socket.destroy(
-            new RemoteError('Certificate', `The FTPS data connection to ${host} presented a different certificate than the control connection (${fingerprint ?? 'none'}).`),
-          );
+          try {
+            this.checkDataTls(socket);
+          } catch (e) {
+            socket.destroy(e as Error);
+          }
         });
       },
     });
+  }
+
+  /** A data connection resumed the control session, is CA-valid, or shows the certificate accepted at login. */
+  private checkDataTls(socket: TLSSocket): void {
+    if (socket.isSessionReused() || socket.authorized) return;
+    const fingerprint = socket.getPeerCertificate()?.fingerprint256;
+    if (fingerprint && fingerprint === this.acceptedFingerprint) return;
+    throw new RemoteError(
+      'Certificate',
+      `The FTPS data connection to ${this.opts.host} presented a different certificate than the control connection (${fingerprint ?? 'none'}).`,
+    );
   }
 
   async connect(): Promise<void> {
@@ -180,6 +193,7 @@ export class FtpClient implements RemoteClient {
       }
       await client.login(opts.username || 'anonymous', ctx.password ?? '');
       await client.useDefaultSettings();
+      if (opts.passive === false) client.prepareTransfer = (ftp) => enterActiveMode(ftp, (s) => this.checkDataTls(s));
     } catch (e) {
       client.close();
       if (e instanceof RemoteError) throw e;

@@ -37,7 +37,7 @@ export interface ServerConfig {
   rootPath: string;
   /** Web server URL (e.g. https://example.com). */
   webUrl?: string;
-  /** FTP passive mode. basic-ftp only supports passive transfers, kept for PhpStorm parity. */
+  /** FTP passive mode (default). false = active mode: PORT / EPRT, the server connects back (FtpActiveMode.ts). */
   passive?: boolean;
   /** Accept self-signed / untrusted TLS certificates (FTPS/WebDAV over https). */
   allowUntrustedCertificate?: boolean;
@@ -84,8 +84,18 @@ export interface DeploymentOptions {
   excludeNames: string[];
   /** PhpStorm: "Confirm deleting remote files". */
   confirmRemoteDelete: boolean;
-  /** PhpStorm: "Overwrite up-to-date files" during sync. */
+  /** PhpStorm: "Overwrite up-to-date files" — off: Upload / Download skip files unchanged since the last transfer. */
   overwriteUpToDate: boolean;
+  /** PhpStorm: "Prompt when overwriting or deleting local items" — ask before a download replaces local changes. */
+  confirmLocalOverwrite: boolean;
+  /** PhpStorm: "Delete target items when source ones do not exist" — folder Upload / Download mirror deletions. */
+  deleteMissingTargets: boolean;
+  /** PhpStorm: "Use Rsync for download/upload/synchronization" — folder transfers to SFTP servers run system rsync. */
+  useRsync: boolean;
+  /** rsync executable. */
+  rsyncPath: string;
+  /** rsync options (PhpStorm "Rsync options"). */
+  rsyncOptions: string;
   /** PhpStorm: "Notify about remote changes" — check opened remote-backed files when focusing the editor. */
   notifyRemoteChanges: boolean;
   /** Parallel transfers per server. */
@@ -131,6 +141,11 @@ export const defaultOptions = (): DeploymentOptions => ({
   excludeNames: [...DEFAULT_EXCLUDE_NAMES],
   confirmRemoteDelete: true,
   overwriteUpToDate: false,
+  confirmLocalOverwrite: true,
+  deleteMissingTargets: false,
+  useRsync: false,
+  rsyncPath: 'rsync',
+  rsyncOptions: '-az',
   notifyRemoteChanges: true,
   concurrency: 4,
 });
