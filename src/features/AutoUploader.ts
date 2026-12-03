@@ -122,11 +122,13 @@ export class AutoUploader implements vscode.Disposable {
       const hit = this.targetFor(uri);
       if (!hit || !hit.project.config.options.deleteRemoteOnLocalDelete) continue;
       if (external && hit.project.config.options.skipExternalChanges) continue;
+      // A download renames its temporary file over the target: neither path was deleted by the user.
+      if (this.deployer.isOwnLocalWrite(uri.fsPath)) continue;
       const remote = hit.target.mapper.toRemote(uri.fsPath);
       if (!remote || hit.target.mapper.isLocalExcluded(uri.fsPath)) continue;
       try {
-        await this.deployer.deleteRemote(hit.target, remote, isDir ?? (await this.remoteIsDir(hit.target, remote)));
-        log.info(`Deleted ${remote} on ${hit.server.name}`);
+        const kept = await this.deployer.deleteRemote(hit.target, remote, isDir ?? (await this.remoteIsDir(hit.target, remote)), { mirrorLocal: true });
+        log.info(`Deleted ${remote} on ${hit.server.name}${kept.length ? ` (kept ${kept.length} excluded item(s))` : ''}`);
       } catch (e) {
         if (!isRemoteError(e, 'Cancelled')) this.fail(hit.target, `Deleting ${remote} on ${hit.server.name} failed`, e);
       }
@@ -147,13 +149,13 @@ export class AutoUploader implements vscode.Disposable {
       this.editorSaves.set(newUri.fsPath, Date.now());
       try {
         if (from && to) {
-          await this.deployer.renameRemote(hit.target, from, to);
+          await this.deployer.renameRemote(hit.target, from, to, { overwrite: true }); // Mirrors the local rename.
           log.info(`Renamed ${from} → ${to} on ${hit.server.name}`);
         } else if (to) {
           await this.upload(hit.target, [newUri.fsPath]);
         } else if (from && hit.project.config.options.deleteRemoteOnLocalDelete) {
           const isDir = await fs.stat(newUri.fsPath).then((s) => s.isDirectory(), () => false);
-          await this.deployer.deleteRemote(hit.target, from, isDir);
+          await this.deployer.deleteRemote(hit.target, from, isDir, { mirrorLocal: true });
         }
       } catch (e) {
         if (!isRemoteError(e, 'Cancelled')) this.fail(hit.target, `Renaming on ${hit.server.name} failed`, e);

@@ -1,5 +1,5 @@
 import { promises as fs } from 'node:fs';
-import { join } from 'node:path';
+import { join, sep } from 'node:path';
 import type { ServerManager } from '../core/ServerManager';
 import type { TransferQueue } from '../core/TransferQueue';
 import type { StateCache } from '../core/StateCache';
@@ -64,12 +64,19 @@ export const remotePathFor = (target: DeploymentTarget, localPath: string): stri
   return remote;
 };
 
+/** Segments that would climb out of the temp folder ("..", e.g. from a server file named `..\\..\\x`) are escaped. */
+const tempSegment = (seg: string): string => (seg === '.' || seg === '..' ? seg.replace(/\./g, '%2E') : seg.replace(/[:*?"<>|]/g, '_'));
+
 /**
  * Temp file named like the remote file (keeps filetype detection working). Splits on both separators and replaces
  * characters Windows forbids in names: `local` servers on Windows have paths like C:\\site\\index.php.
  */
-export const tempPathFor = (ctx: Context, serverId: string, remotePath: string): string =>
-  join(ctx.tmpRoot, serverId, ...remotePath.split(/[\\/]+/).filter(Boolean).map((seg) => seg.replace(/[:*?"<>|]/g, '_')));
+export const tempPathFor = (ctx: Context, serverId: string, remotePath: string): string => {
+  const base = join(ctx.tmpRoot, tempSegment(serverId));
+  const path = join(base, ...remotePath.split(/[\\/]+/).filter(Boolean).map(tempSegment));
+  if (!path.startsWith(base + sep)) throw new Error(`Refusing temp path outside ${base} for ${remotePath}`);
+  return path;
+};
 
 /** Downloads a remote file into its temp location; a missing file yields an empty temp file. */
 export const fetchToTemp = async (

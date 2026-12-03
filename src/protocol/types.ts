@@ -27,6 +27,8 @@ export interface Capabilities {
   exec: boolean;
   /** `mtime` values are reliable enough for change detection. */
   reliableMtime: boolean;
+  /** `rename` replaces an existing target atomically (POSIX rename), so uploads can go through a temporary file. */
+  atomicRename: boolean;
 }
 
 export type ProgressFn = (transferredBytes: number, totalBytes: number) => void;
@@ -105,6 +107,8 @@ export interface ConnectContext {
    * Required for SFTP.
    */
   verifyHostKey?: (host: string, port: number, keyType: string, key: Buffer) => Promise<boolean>;
+  /** Key types already trusted for the host; negotiated first so a server with several keys presents a known one. */
+  knownHostKeyTypes?: (host: string, port: number) => Promise<string[]>;
   /** Called for an untrusted TLS certificate; resolve true to accept this fingerprint. */
   verifyCertificate?: (host: string, fingerprint256: string, reason: string) => Promise<boolean>;
   /** Keyboard-interactive prompts (2FA etc.). */

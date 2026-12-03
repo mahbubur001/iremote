@@ -2,7 +2,8 @@ import { Client, FTPError, FileType, type FileInfo, type StringEncoding } from '
 import { Readable, Writable } from 'node:stream';
 import { stat as localStat } from 'node:fs/promises';
 import { posix } from 'node:path';
-import type { TLSSocket, ConnectionOptions } from 'node:tls';
+import { TLSSocket, type ConnectionOptions } from 'node:tls';
+import type { Socket } from 'node:net';
 import { isIP } from 'node:net';
 import {
   RemoteError,
@@ -78,7 +79,7 @@ const infoToStat = (info: FileInfo): RemoteStat => {
 };
 
 export class FtpClient implements RemoteClient {
-  readonly capabilities: Capabilities = { chmod: true, setMtime: false, exec: false, reliableMtime: false };
+  readonly capabilities: Capabilities = { chmod: true, setMtime: false, exec: false, reliableMtime: false, atomicRename: false };
 
   private client?: Client;
   private closeListeners: (() => void)[] = [];
@@ -124,6 +125,38 @@ export class FtpClient implements RemoteClient {
     throw new RemoteError('Certificate', `TLS certificate for ${this.opts.host} is not trusted (${reason}).`);
   }
 
+  /**
+   * basic-ftp opens every data connection with the control connection's TLS options (`rejectUnauthorized: false`, so
+   * that a pinned certificate works) and never checks the result. Each data connection must resume the control
+   * connection's TLS session (only the server that negotiated it can) or present a certificate that is CA-valid for
+   * the host or is the one accepted for the control connection; otherwise it is dropped before any file content moves.
+   * `dataSocket` is the single place basic-ftp hands over a new data connection.
+   */
+  private guardDataConnections(client: Client): void {
+    const ftp = client.ftp;
+    const accepted = (ftp.socket as TLSSocket).getPeerCertificate()?.fingerprint256;
+    const accessor = Object.getOwnPropertyDescriptor(Object.getPrototypeOf(ftp), 'dataSocket');
+    const { get, set } = accessor ?? {};
+    if (!get || !set) throw new RemoteError('Unsupported', 'Cannot verify FTPS data connections with this basic-ftp version.');
+    const host = this.opts.host;
+    Object.defineProperty(ftp, 'dataSocket', {
+      configurable: true,
+      get: () => get.call(ftp),
+      set: (socket: Socket | TLSSocket | undefined) => {
+        set.call(ftp, socket);
+        if (!(socket instanceof TLSSocket)) return;
+        socket.once('secureConnect', () => {
+          if (socket.isSessionReused() || socket.authorized) return;
+          const fingerprint = socket.getPeerCertificate()?.fingerprint256;
+          if (fingerprint && fingerprint === accepted) return;
+          socket.destroy(
+            new RemoteError('Certificate', `The FTPS data connection to ${host} presented a different certificate than the control connection (${fingerprint ?? 'none'}).`),
+          );
+        });
+      },
+    });
+  }
+
   async connect(): Promise<void> {
     const { opts, ctx } = this;
     const client = new Client(ctx.timeoutMs);
@@ -136,11 +169,13 @@ export class FtpClient implements RemoteClient {
       if (opts.tls === 'implicit') {
         await client.connectImplicitTLS(opts.host, opts.port, this.tlsOptions());
         await this.verifyTls(client.ftp.socket as TLSSocket);
+        this.guardDataConnections(client);
       } else {
         await client.connect(opts.host, opts.port);
         if (opts.tls === 'explicit') {
           await client.useTLS(this.tlsOptions());
           await this.verifyTls(client.ftp.socket as TLSSocket);
+          this.guardDataConnections(client);
         }
       }
       await client.login(opts.username || 'anonymous', ctx.password ?? '');
@@ -201,7 +236,10 @@ export class FtpClient implements RemoteClient {
     try {
       return await fn(this.c);
     } catch (e) {
-      throw this.mapError(e, path, op);
+      const err = this.mapError(e, path, op);
+      // Folders known to this connection may have been deleted through another connection or outside iRemote.
+      if (err.code === 'NotFound') this.knownDirs.clear();
+      throw err;
     }
   }
 

@@ -34,9 +34,12 @@ dialogs as PhpStorm's **Deployment** settings and **Remote Host** tool window.
 
 - Passwords and key passphrases are stored in the OS keychain (VS Code SecretStorage), never in project files.
 - SSH host keys are verified against `~/.ssh/known_hosts` (hashed entries, wildcards, `@revoked`) and keys you accepted;
-  a changed host key shows a man-in-the-middle warning.
+  a changed host key (or a key of an unexpected type) shows a man-in-the-middle warning.
 - TLS certificates (FTPS, WebDAV over HTTPS) are validated before any credentials are sent. Self-signed certificates
   are only accepted when *Allow untrusted certificates* is enabled and you confirm the fingerprint (it can be pinned).
+  FTPS data connections must use the same server certificate or TLS session.
+- Over SFTP and local folders, uploads and remote saves are written to a temporary file and renamed into place, so an
+  interrupted transfer never leaves a half-written file on the server.
 - SSH sessions use the same login as file transfers (keychain, agent, jump host, host-key checks). **Install Public
   Key on SSH Host…** adds your `~/.ssh/*.pub` key to the server's `authorized_keys`, verifies it, and switches the
   session to key login so no password is needed any more.

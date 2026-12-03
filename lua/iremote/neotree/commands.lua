@@ -124,8 +124,20 @@ M.rename = function(state)
     if not to or to == "" or to == node.path then
       return
     end
-    call("remoteRename", { path = source.anchor(state), serverId = state.iremote_server, from = node.path, to = to }, function()
-      refresh(state)
+    local params = { path = source.anchor(state), serverId = state.iremote_server, from = node.path, to = to }
+    call("remoteRename", params, function(r)
+      if type(r) ~= "table" or not r.exists then
+        return refresh(state)
+      end
+      vim.ui.select({ "Replace", "Cancel" }, { prompt = to .. " already exists. Replace it?" }, function(choice)
+        if choice ~= "Replace" then
+          return
+        end
+        params.overwrite = true
+        call("remoteRename", params, function()
+          refresh(state)
+        end)
+      end)
     end)
   end)
 end

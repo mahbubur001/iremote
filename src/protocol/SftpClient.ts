@@ -1,4 +1,4 @@
-import { Client, type ConnectConfig, type SFTPWrapper, type Stats, type ClientChannel } from 'ssh2';
+import { Client, type Algorithms, type ConnectConfig, type SFTPWrapper, type ServerHostKeyAlgorithm, type Stats, type ClientChannel } from 'ssh2';
 import { stat as localStat } from 'node:fs/promises';
 import { posix } from 'node:path';
 import {
@@ -39,6 +39,34 @@ export const hostKeyType = (key: Buffer): string => {
   return len > 0 && len < 64 && key.length >= 4 + len ? key.subarray(4, 4 + len).toString('ascii') : 'unknown';
 };
 
+/** ssh2's default host key algorithms, most preferred first. */
+const DEFAULT_HOST_KEY_ALGORITHMS: ServerHostKeyAlgorithm[] = [
+  'ssh-ed25519',
+  'ecdsa-sha2-nistp256',
+  'ecdsa-sha2-nistp384',
+  'ecdsa-sha2-nistp521',
+  'rsa-sha2-512',
+  'rsa-sha2-256',
+  'ssh-rsa',
+];
+
+/**
+ * Host key algorithms with the ones matching already-known key types first (as OpenSSH does). Without this a server
+ * that also has, say, an ed25519 key would present that one instead of the known RSA key and look like a new host.
+ */
+export const hostKeyAlgorithms = (knownTypes: string[]): ServerHostKeyAlgorithm[] | undefined => {
+  const known = new Set<string>(knownTypes.flatMap((t) => (t === 'ssh-rsa' ? ['rsa-sha2-512', 'rsa-sha2-256', 'ssh-rsa'] : [t])));
+  const first = DEFAULT_HOST_KEY_ALGORITHMS.filter((a) => known.has(a));
+  return first.length ? [...first, ...DEFAULT_HOST_KEY_ALGORITHMS.filter((a) => !known.has(a))] : undefined;
+};
+
+/** Algorithm config for a host, from the key types the context already trusts. */
+export const hostKeyAlgorithmsFor = async (ctx: ConnectContext, host: string, port: number): Promise<Algorithms | undefined> => {
+  const types = (await ctx.knownHostKeyTypes?.(host, port).catch(() => [])) ?? [];
+  const serverHostKey = hostKeyAlgorithms(types);
+  return serverHostKey ? { serverHostKey } : undefined;
+};
+
 const toStat = (attrs: Stats): RemoteStat => {
   const kind = attrs.mode & S_IFMT;
   return {
@@ -50,7 +78,7 @@ const toStat = (attrs: Stats): RemoteStat => {
 };
 
 export class SftpClient implements RemoteClient {
-  readonly capabilities: Capabilities = { chmod: true, setMtime: true, exec: true, reliableMtime: true };
+  readonly capabilities: Capabilities = { chmod: true, setMtime: true, exec: true, reliableMtime: true, atomicRename: true };
 
   private conn?: Client;
   private sftp?: SFTPWrapper;
@@ -88,6 +116,7 @@ export class SftpClient implements RemoteClient {
       agent: opts.useAgent ? ctx.agent : undefined,
       sock: ctx.sock as ConnectConfig['sock'],
       readyTimeout: ctx.timeoutMs,
+      algorithms: await hostKeyAlgorithmsFor(ctx, opts.host, opts.port),
       keepaliveInterval: opts.keepAliveSeconds > 0 ? opts.keepAliveSeconds * 1000 : 0,
       keepaliveCountMax: 3,
       tryKeyboard: opts.tryKeyboard,
@@ -315,6 +344,8 @@ export class SftpClient implements RemoteClient {
       await this.call<void>('rename', from, (cb) => this.s.ext_openssh_rename(from, to, (err) => cb(err)));
     } catch (e) {
       if (!(e instanceof RemoteError) || (e.code !== 'Unsupported' && e.code !== 'Unknown')) throw e;
+      // Plain SFTP rename fails when the target exists.
+      this.capabilities.atomicRename = false;
       await this.call<void>('rename', from, (cb) => this.s.rename(from, to, (err) => cb(err)));
     }
   }

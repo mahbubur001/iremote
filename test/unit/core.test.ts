@@ -88,7 +88,7 @@ test('hostKeyType reads the algorithm from an SSH key blob', () => {
 /** In-memory client: counts connections, can fail on demand. */
 class FakeClient implements RemoteClient {
   static connects = 0;
-  readonly capabilities = { chmod: true, setMtime: true, exec: false, reliableMtime: true };
+  readonly capabilities = { chmod: true, setMtime: true, exec: false, reliableMtime: true, atomicRename: false };
   connected = false;
   private listeners: (() => void)[] = [];
   constructor(private readonly delayMs = 0) {}
@@ -208,10 +208,34 @@ test('TransferQueue serializes tasks per key, coalesces queued uploads and cance
   assert.ok(order.includes('end:third'));
   assert.ok(!order.includes('start:second'));
 
+  // An upload queued after a delete must not merge into an upload queued before it (it would run before the delete).
+  const running = q.enqueue(spec('k5', 'u1', 30));
+  const u2 = q.enqueue(spec('k5', 'u2', 5));
+  const del = q.enqueue({ ...spec('k5', 'del', 5), kind: 'delete' });
+  const u3 = q.enqueue(spec('k5', 'u3', 5));
+  await Promise.all([running, u2, del, u3]);
+  assert.ok(order.indexOf('end:del') < order.indexOf('start:u3'), 'upload after delete runs after it');
+  assert.ok(order.includes('end:u2'));
+
   const slow = q.enqueue(spec('k4', 'slow', 200));
   const queued = q.enqueue(spec('k4', 'queued', 5));
   await q.cancel();
   await assert.rejects(queued, (e: unknown) => e instanceof RemoteError && e.code === 'Cancelled');
   await slow.catch(() => undefined);
+  await pool.dispose();
+});
+
+test('TransferQueue handles a large folder upload without rescanning the queue', async () => {
+  const pool = new ConnectionPool(() => new FakeClient(), { maxConnections: 4, idleCloseMs: 60_000 });
+  const q = new TransferQueue(() => pool, () => 4);
+  const started = Date.now();
+  let done = 0;
+  const all = Array.from({ length: 30_000 }, (_, i) =>
+    q.enqueue({ kind: 'upload', serverId: 's', serverName: 'S', source: `f${i}`, target: `f${i}`, key: `s:f${i}`, run: async () => void done++ }),
+  );
+  await Promise.all(all);
+  assert.equal(done, 30_000);
+  assert.equal(q.pendingCount, 0);
+  assert.ok(Date.now() - started < 5_000, `took ${Date.now() - started} ms`);
   await pool.dispose();
 });

@@ -120,6 +120,10 @@ export class NvimCredentials implements CredentialProvider {
     return this.hostKeys.verify(host, port, keyType, key);
   }
 
+  knownHostKeyTypes(host: string, port: number): Promise<string[]> {
+    return this.hostKeys.knownTypes(host, port);
+  }
+
   forgetHostKeys(host: string, port: number): Promise<void> {
     return this.hostKeys.forget(host, port);
   }

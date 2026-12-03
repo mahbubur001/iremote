@@ -15,6 +15,8 @@ export interface CredentialProvider {
   offerToSave(server: ServerConfig, kind: SecretKind): Promise<void>;
   readPrivateKey(path: string): Promise<Buffer>;
   verifyHostKey(host: string, port: number, keyType: string, key: Buffer): Promise<boolean>;
+  /** Host key types already trusted for the host (known_hosts and iRemote's own store). */
+  knownHostKeyTypes(host: string, port: number): Promise<string[]>;
   /** Untrusted TLS certificate: 'remember', 'once' or undefined (reject). */
   verifyCertificate(serverName: string, host: string, fingerprint: string, reason: string): Promise<'remember' | 'once' | undefined>;
   keyboardInteractive(serverName: string, prompts: { prompt: string; echo: boolean }[]): Promise<string[] | undefined>;

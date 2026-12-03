@@ -37,9 +37,29 @@ export const registerRemoteCommands = (s: Services): vscode.Disposable[] => {
     reportResult('Uploaded', server, result);
   };
 
+  /** Drag and drop inside the Remote Host: asks before replacing entries that already exist in the target folder. */
   const moveInto = async (server: ResolvedServer, sources: string[], targetDir: string) => {
     const target = config.target(server);
-    await Promise.all(sources.map((src) => deployer.renameRemote(target, src, posix.join(targetDir, posix.basename(src)))));
+    const moves = sources.map((from) => ({ from, to: posix.join(targetDir, posix.basename(from)) }));
+    const existing = await servers.pool(server).use(async (c) => {
+      const names = new Set((await c.list(targetDir)).map((e) => e.name));
+      return new Set(moves.filter((m) => names.has(posix.basename(m.to))).map((m) => m.to));
+    });
+    let overwrite = false;
+    if (existing.size) {
+      const what = existing.size === 1 ? `"${posix.basename([...existing][0])}" already exists` : `${existing.size} items already exist`;
+      const choice = await vscode.window.showWarningMessage(
+        `${what} in ${targetDir}. Replace?`,
+        { modal: true, detail: 'Replaced files and folders cannot be restored.' },
+        existing.size === moves.length ? 'Replace' : 'Replace All',
+        ...(existing.size === moves.length ? [] : ['Skip Existing']),
+      );
+      if (!choice) return;
+      overwrite = choice !== 'Skip Existing';
+    }
+    const todo = overwrite ? moves : moves.filter((m) => !existing.has(m.to));
+    await Promise.all(todo.map((m) => deployer.renameRemote(target, m.from, m.to, { overwrite })));
+    s.fsProvider.notifyChanged(todo.flatMap((m) => [remoteUri(server.id, m.from), remoteUri(server.id, m.to)]));
     tree.refresh();
   };
 
@@ -153,7 +173,7 @@ export const registerRemoteCommands = (s: Services): vscode.Disposable[] => {
           const ok = await vscode.window.showWarningMessage(`${name} already exists. Replace it?`, { modal: true }, 'Replace');
           if (!ok) return;
         }
-        await deployer.renameRemote(config.target(n.server), n.path, to);
+        await deployer.renameRemote(config.target(n.server), n.path, to, { overwrite: !!exists });
         s.fsProvider.notifyChanged([remoteUri(n.server.id, n.path), remoteUri(n.server.id, to)]);
         tree.refresh(parentOf(n));
       }),

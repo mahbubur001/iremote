@@ -127,6 +127,10 @@ export class Credentials implements CredentialProvider {
     return this.hostKeys.verify(host, port, keyType, key);
   }
 
+  knownHostKeyTypes(host: string, port: number): Promise<string[]> {
+    return this.hostKeys.knownTypes(host, port);
+  }
+
   /** Prompt for an untrusted TLS certificate. Returns 'remember', 'once' or undefined (reject). */
   async verifyCertificate(serverName: string, host: string, fingerprint: string, reason: string): Promise<'remember' | 'once' | undefined> {
     const choice = await vscode.window.showWarningMessage(

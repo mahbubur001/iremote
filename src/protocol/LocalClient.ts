@@ -16,7 +16,7 @@ const osPath = (p: string): string => (process.platform === 'win32' && /^\/[a-zA
 
 /** "Local or mounted folder" server: the deployment target is a directory reachable through the OS file system. */
 export class LocalClient implements RemoteClient {
-  readonly capabilities: Capabilities = { chmod: process.platform !== 'win32', setMtime: true, exec: false, reliableMtime: true };
+  readonly capabilities: Capabilities = { chmod: process.platform !== 'win32', setMtime: true, exec: false, reliableMtime: true, atomicRename: true };
   private open = false;
 
   get connected(): boolean {

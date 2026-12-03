@@ -4,7 +4,7 @@ import { dirname } from 'node:path';
 import { PathMapper } from '../core/PathMapper';
 import type { DeploymentTarget } from '../core/Deployer';
 import { normalizeGlobalConfig, normalizeProjectConfig, toJson } from './normalize';
-import { defaultOptions, type GlobalConfigFile, type ProjectConfigFile, type ServerConfig } from './schema';
+import { defaultOptions, type GlobalConfigFile, type GlobalServer, type ProjectConfigFile, type ServerConfig } from './schema';
 
 export const CONFIG_RELATIVE_PATH = '.vscode/iremote.json';
 
@@ -119,14 +119,19 @@ export class ConfigStore implements vscode.Disposable {
     this.emitter.fire();
   }
 
+  /** Watches the project configs and the global servers file, which other windows and Neovim also write. */
   private rewatch(): void {
     this.watchers.forEach((w) => w.dispose());
-    this.watchers = this._projects.map((p) => {
-      const w = vscode.workspace.createFileSystemWatcher(new vscode.RelativePattern(p.folder, CONFIG_RELATIVE_PATH));
-      const schedule = () => {
-        if (this.reloadTimer) clearTimeout(this.reloadTimer);
-        this.reloadTimer = setTimeout(() => void this.reload(), 300);
-      };
+    const schedule = () => {
+      if (this.reloadTimer) clearTimeout(this.reloadTimer);
+      this.reloadTimer = setTimeout(() => void this.reload(), 300);
+    };
+    const patterns = [
+      ...this._projects.map((p) => new vscode.RelativePattern(p.folder, CONFIG_RELATIVE_PATH)),
+      new vscode.RelativePattern(this.context.globalStorageUri, 'servers.json'),
+    ];
+    this.watchers = patterns.map((pattern) => {
+      const w = vscode.workspace.createFileSystemWatcher(pattern);
       w.onDidChange(schedule);
       w.onDidCreate(schedule);
       w.onDidDelete(schedule);
@@ -200,8 +205,7 @@ export class ConfigStore implements vscode.Disposable {
     const resolved = this.findServer(serverId);
     if (!resolved) return;
     if (resolved.scope === 'global') {
-      const servers = this.global.servers.map((s) => (s.id === serverId ? { ...s, trustedCertificateFingerprint: fingerprint } : s));
-      await this.saveGlobal({ version: 1, servers });
+      await this.updateGlobal((servers) => servers.map((s) => (s.id === serverId ? { ...s, trustedCertificateFingerprint: fingerprint } : s)));
     } else {
       const project = resolved.project;
       const servers = project.config.servers.map((s) => (s.id === serverId ? { ...s, trustedCertificateFingerprint: fingerprint } : s));
@@ -209,9 +213,15 @@ export class ConfigStore implements vscode.Disposable {
     }
   }
 
-  async saveGlobal(config: GlobalConfigFile): Promise<void> {
-    const clean = normalizeGlobalConfig(config);
-    await this.writeJson(this.globalUri, toJson(clean));
+  /**
+   * Edits the global servers as they are on disk now, not as this window last loaded them: another window or Neovim
+   * may have changed the file since.
+   */
+  async updateGlobal(edit: (servers: GlobalServer[]) => GlobalServer[]): Promise<void> {
+    const { raw, exists, error } = await this.readJson(this.globalUri);
+    if (error) throw new Error(error);
+    const current = exists ? normalizeGlobalConfig(raw).servers : [];
+    await this.writeJson(this.globalUri, toJson(normalizeGlobalConfig({ version: 1, servers: edit(current) })));
     await this.reload();
   }
 

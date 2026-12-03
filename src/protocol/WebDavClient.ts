@@ -97,7 +97,7 @@ const progressTap = (total: number, onProgress?: ProgressFn) => {
 };
 
 export class WebDavClient implements RemoteClient {
-  readonly capabilities: Capabilities = { chmod: false, setMtime: false, exec: false, reliableMtime: true };
+  readonly capabilities: Capabilities = { chmod: false, setMtime: false, exec: false, reliableMtime: true, atomicRename: false };
 
   private client?: WebDAVClient;
   private agent?: VerifyingAgent;

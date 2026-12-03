@@ -117,6 +117,29 @@ for (const c of cases) {
       assert.equal((await client.stat(`${dir}/a/b`))?.type, 'dir');
     });
 
+    test('a folder deleted through another connection can be created again', async () => {
+      const other = c.make();
+      await other.connect();
+      try {
+        await client.mkdirp(`${dir}/gone`);
+        await other.deleteDir(`${dir}/gone`, true);
+        const src = join(tmp, 'recreate.txt');
+        writeFileSync(src, 'x');
+        await assert.rejects(client.upload(src, `${dir}/gone/f.txt`));
+        if (!client.connected) {
+          // FTPS servers drop the connection when a data transfer is refused; the pool retries on a fresh one.
+          client = c.make();
+          await client.connect();
+        }
+        await client.mkdirp(`${dir}/gone`);
+        await client.upload(src, `${dir}/gone/f.txt`);
+        assert.equal((await client.stat(`${dir}/gone/f.txt`))?.size, 1);
+        await client.deleteDir(`${dir}/gone`, true);
+      } finally {
+        await other.close();
+      }
+    });
+
     test('write, read, stat and list files (incl. spaces and unicode)', async () => {
       const name = 'hello wörld.txt';
       await client.writeFile(`${dir}/${name}`, Buffer.from('hi there'));

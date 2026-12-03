@@ -6,6 +6,7 @@ import type { GlobalServer, ProjectConfigFile, ServerConfig } from '../config/sc
 import type { RemoteClient } from '../protocol/types';
 import { errorMessage } from '../protocol/types';
 import { log } from '../util/log';
+import { mergeGlobalServers } from '../config/globalServers';
 import { webviewHtml } from './html';
 import type { SecretChange, SettingsToHost, SettingsToWebview, UiProject, UiServer } from '../../webview/shared/protocol';
 
@@ -40,10 +41,20 @@ const connectionOnly = (s: UiServer): GlobalServer => {
   return rest;
 };
 
+/** Connection settings of the global servers shown in the dialog (the first copy wins: all projects share them). */
+const globalServersOf = (projects: UiProject[]): GlobalServer[] => {
+  const byId = new Map<string, GlobalServer>();
+  for (const p of projects) for (const sv of p.servers) if (sv.scope === 'global' && !byId.has(sv.id)) byId.set(sv.id, connectionOnly(sv));
+  return [...byId.values()];
+};
+
 /** PhpStorm-style "Deployment" settings dialog: servers (Connection / Mappings / Excluded Paths) and Options. */
 export class SettingsPanel {
   private static current?: SettingsPanel;
   private readonly disposables: vscode.Disposable[] = [];
+
+  /** Global servers as the dialog last received them; saving applies only the differences to servers.json. */
+  private openedGlobals: GlobalServer[] = [];
 
   private static pendingServer?: string;
   private static pendingModal = false;
@@ -162,6 +173,7 @@ export class SettingsPanel {
       const owner = config.projects.find((p) => config.servers(p).some((x) => x.id === selectedServer));
       if (owner) active = projectKey(owner);
     }
+    this.openedGlobals = globalServersOf(projects);
     this.post({ type: 'init', projects, activeProject: active, selectedServer, secrets, problems: config.problems, pathSeparator: sep });
   }
 
@@ -249,9 +261,8 @@ export class SettingsPanel {
     const { config, credentials, cache, servers } = this.s;
     const before = new Set(config.allServers().map((x) => x.id));
     try {
-      const globalById = new Map<string, GlobalServer>();
-      for (const p of projects) for (const sv of p.servers) if (sv.scope === 'global' && !globalById.has(sv.id)) globalById.set(sv.id, connectionOnly(sv));
-      await config.saveGlobal({ version: 1, servers: [...globalById.values()] });
+      const opened = this.openedGlobals;
+      await config.updateGlobal((onDisk) => mergeGlobalServers(onDisk, opened, globalServersOf(projects)));
 
       for (const p of projects) {
         const project = this.project(p.key);

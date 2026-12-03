@@ -6,9 +6,11 @@ import { promises as fs } from 'node:fs';
 import { basename, posix } from 'node:path';
 import { PathMapper } from '../core/PathMapper';
 import type { DeploymentTarget } from '../core/Deployer';
+import { isRemoteError } from '../protocol/types';
 import { log } from '../util/log';
 import { confirm } from './NvimCredentials';
 import type { NvimServer } from './NvimConfig';
+import { writeReplacing } from '../core/safeWrite';
 import { fetchToTemp, projectFor, summary, tempPathFor, type Context } from './context';
 import type { Rpc } from './rpc';
 
@@ -106,7 +108,7 @@ export const registerRemote = (rpc: Rpc, getCtx: () => Context): void => {
         );
         if (choice !== 'Overwrite') return { saved: false };
       }
-      await c.writeFile(entry.remotePath, data);
+      await writeReplacing(c, entry.remotePath, (p) => c.writeFile(p, data), (tmp) => ctx.deployer.removeLater(target, tmp));
       const after = await c.stat(entry.remotePath);
       entry.mtime = after?.mtime ?? Date.now();
       entry.size = after?.size ?? data.length;
@@ -160,9 +162,15 @@ export const registerRemote = (rpc: Rpc, getCtx: () => Context): void => {
     return true;
   });
 
-  rpc.on('remoteRename', async ({ path, serverId, from, to }: { path: string; serverId: string; from: string; to: string }) => {
+  /** Resolves `{ exists: true }` instead of replacing an existing target unless `overwrite` is set (the client asks first). */
+  rpc.on('remoteRename', async ({ path, serverId, from, to, overwrite }: { path: string; serverId: string; from: string; to: string; overwrite?: boolean }) => {
     const { target } = await serverTarget(path, serverId);
-    await getCtx().deployer.renameRemote(target, from, to);
+    try {
+      await getCtx().deployer.renameRemote(target, from, to, { overwrite: !!overwrite });
+    } catch (e) {
+      if (isRemoteError(e, 'Exists')) return { exists: true };
+      throw e;
+    }
     return true;
   });
 

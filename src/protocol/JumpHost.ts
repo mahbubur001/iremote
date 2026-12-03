@@ -1,6 +1,6 @@
 import { Client, type ClientChannel } from 'ssh2';
 import { RemoteError, type ConnectContext } from './types';
-import { hostKeyType } from './SftpClient';
+import { hostKeyAlgorithmsFor, hostKeyType } from './SftpClient';
 
 export interface JumpSpec {
   host: string;
@@ -28,6 +28,7 @@ export const openJumpChannel = async (
 ): Promise<{ channel: ClientChannel; close: () => void }> => {
   if (!ctx.verifyHostKey) throw new RemoteError('HostKey', 'Host key verification handler is required.');
   const verify = ctx.verifyHostKey;
+  const algorithms = await hostKeyAlgorithmsFor(ctx, jump.host, jump.port);
   const conn = new Client();
   conn.on('keyboard-interactive', (_n, _i, _l, prompts, finish) => {
     if (!ctx.promptKeyboardInteractive) return finish([]);
@@ -57,6 +58,7 @@ export const openJumpChannel = async (
       passphrase: ctx.passphrase,
       tryKeyboard: true,
       readyTimeout: ctx.timeoutMs,
+      algorithms,
       hostVerifier: (key: Buffer, cb: (ok: boolean) => void) => {
         verify(jump.host, jump.port, hostKeyType(key), key).then(cb, () => cb(false));
       },

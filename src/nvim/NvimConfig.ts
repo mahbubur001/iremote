@@ -190,7 +190,11 @@ export class NvimConfig implements ServerSource {
     const server = this.findServer(serverId);
     if (!server) return;
     if (server.scope === 'global') {
-      const servers = this.global.servers.map((s) => (s.id === serverId ? { ...s, trustedCertificateFingerprint: fingerprint } : s));
+      // Re-read: VS Code may have changed the file since it was loaded here.
+      const { raw, exists, error } = await readJson(this.globalServersFile);
+      if (error) throw new Error(error);
+      const onDisk = exists ? normalizeGlobalConfig(raw).servers : [];
+      const servers = onDisk.map((s) => (s.id === serverId ? { ...s, trustedCertificateFingerprint: fingerprint } : s));
       await writeJson(this.globalServersFile, toJson(normalizeGlobalConfig({ version: 1, servers })));
       await this.reload();
     } else {

@@ -44,7 +44,7 @@ class DeferredClient implements RemoteClient {
   ) {}
 
   get capabilities() {
-    return this.inner?.capabilities ?? { chmod: false, setMtime: false, exec: false, reliableMtime: false };
+    return this.inner?.capabilities ?? { chmod: false, setMtime: false, exec: false, reliableMtime: false, atomicRename: false };
   }
 
   get connected(): boolean {
@@ -56,7 +56,9 @@ class DeferredClient implements RemoteClient {
   }
 
   async connect(): Promise<void> {
-    const { client, cleanup } = await this.manager.connectClient(this.server);
+    // The pinned certificate is not part of the pool signature (see ServerManager.signature): read the latest one.
+    const pin = this.manager.currentPin(this.server);
+    const { client, cleanup } = await this.manager.connectClient({ ...this.server, trustedCertificateFingerprint: pin });
     this.inner = client;
     this.cleanup = cleanup;
     client.onClose(() => {
@@ -108,10 +110,20 @@ export class ServerManager implements Disposable {
     config.onDidChange(() => this.dropStalePools());
   }
 
-  /** Connection-relevant fields; when they change the pool is rebuilt. */
+  /**
+   * Connection-relevant fields; when they change the pool is rebuilt. The pinned certificate is left out: "Accept and
+   * Remember" saves it while the connection that asked is still being made, and rebuilding the pool then would cancel
+   * that operation. New connections read the current pin instead (`currentPin`).
+   */
   private signature(s: ServerConfig): string {
-    const { mappings: _m, excludedLocal: _l, excludedRemote: _r, name: _n, webUrl: _w, ...conn } = s;
+    const { mappings: _m, excludedLocal: _l, excludedRemote: _r, name: _n, webUrl: _w, trustedCertificateFingerprint: _t, ...conn } = s;
     return JSON.stringify(conn);
+  }
+
+  /** The server's pinned TLS certificate as currently saved. */
+  currentPin(server: ServerConfig): string | undefined {
+    const current = this.config.findServer(server.id);
+    return current ? current.trustedCertificateFingerprint : server.trustedCertificateFingerprint;
   }
 
   private dropStalePools(): void {
@@ -166,6 +178,7 @@ export class ServerManager implements Disposable {
       timeoutMs,
       log: log.wantsDetails ? (m) => log.detail(`[${server.name}] ${m}`) : undefined,
       verifyHostKey: (host, port, type, key) => this.credentials.verifyHostKey(host, port, type, key),
+      knownHostKeyTypes: (host, port) => this.credentials.knownHostKeyTypes(host, port),
       verifyCertificate: async (host, fingerprint, reason) => {
         const accepted = this.acceptedCerts.get(server.id) ?? new Set<string>();
         if (accepted.has(fingerprint)) return true;

@@ -53,8 +53,8 @@ export const registerAutoUpload = (rpc: Rpc, getCtx: () => Context): { rewatch()
     const { mapper } = hit.target;
     const remote = mapper.toRemote(path);
     if (!remote || mapper.isLocalExcluded(path)) return false;
-    await getCtx().deployer.deleteRemote(hit.target, remote, isDir ?? (await remoteIsDir(hit.target, remote)));
-    log.info(`Deleted ${remote} on ${hit.server.name}`);
+    const kept = await getCtx().deployer.deleteRemote(hit.target, remote, isDir ?? (await remoteIsDir(hit.target, remote)), { mirrorLocal: true });
+    log.info(`Deleted ${remote} on ${hit.server.name}${kept.length ? ` (kept ${kept.length} excluded item(s))` : ''}`);
     return true;
   };
 
@@ -90,7 +90,7 @@ export const registerAutoUpload = (rpc: Rpc, getCtx: () => Context): { rewatch()
     const remoteFrom = mapper.isLocalExcluded(from) ? undefined : mapper.toRemote(from);
     const remoteTo = mapper.isLocalExcluded(to) ? undefined : mapper.toRemote(to);
     if (remoteFrom && remoteTo) {
-      await ctx.deployer.renameRemote(hit.target, remoteFrom, remoteTo);
+      await ctx.deployer.renameRemote(hit.target, remoteFrom, remoteTo, { overwrite: true }); // Mirrors the local rename.
       log.info(`Renamed ${remoteFrom} → ${remoteTo} on ${hit.server.name}`);
       return true;
     }
@@ -102,7 +102,7 @@ export const registerAutoUpload = (rpc: Rpc, getCtx: () => Context): { rewatch()
     }
     if (remoteFrom && hit.project.config.options.deleteRemoteOnLocalDelete) {
       const isDir = await fs.stat(to).then((s) => s.isDirectory(), () => false);
-      await ctx.deployer.deleteRemote(hit.target, remoteFrom, isDir);
+      await ctx.deployer.deleteRemote(hit.target, remoteFrom, isDir, { mirrorLocal: true });
       return true;
     }
     return null;

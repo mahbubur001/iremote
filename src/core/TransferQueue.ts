@@ -49,10 +49,44 @@ export interface QueueEvents {
 
 const MAX_HISTORY = 500;
 
+/** FIFO with O(1) push and shift (folder uploads queue tens of thousands of tasks). */
+class Fifo<T> {
+  private items: T[] = [];
+  private head = 0;
+
+  get length(): number {
+    return this.items.length - this.head;
+  }
+
+  push(item: T): void {
+    this.items.push(item);
+  }
+
+  shift(): T | undefined {
+    if (this.head >= this.items.length) return undefined;
+    const item = this.items[this.head++];
+    if (this.head > 1024 && this.head * 2 > this.items.length) {
+      this.items = this.items.slice(this.head);
+      this.head = 0;
+    }
+    return item;
+  }
+}
+
+/**
+ * Runs transfers per server with limited concurrency. Tasks with the same key wait in a per-key FIFO; only the head of
+ * a key whose previous task finished is "ready" (listed per server), so adding and starting tasks never scans the queue.
+ */
 export class TransferQueue extends EventEmitter<QueueEvents> {
   private nextId = 1;
-  private queued: Task[] = [];
-  private running = new Set<Task>();
+  /** Queued (not yet started) tasks per key, in order. */
+  private readonly waiting = new Map<string, Task[]>();
+  /** Per server: queued tasks at the head of their key while no task of that key runs. */
+  private ready = new Map<string, Fifo<Task>>();
+  private readonly running = new Set<Task>();
+  private readonly runningKeys = new Set<string>();
+  private readonly runningPerServer = new Map<string, number>();
+  private queuedCount = 0;
   private history: TaskInfo[] = [];
   private cancelledServers = new Set<string>();
 
@@ -68,16 +102,18 @@ export class TransferQueue extends EventEmitter<QueueEvents> {
   }
 
   get pendingCount(): number {
-    return this.queued.length + this.running.size;
+    return this.queuedCount + this.running.size;
   }
 
   enqueue(spec: TaskSpec): Promise<void> {
+    const sameKey = this.waiting.get(spec.key);
     if (spec.kind === 'upload' || spec.kind === 'download') {
-      const dup = this.queued.find((t) => t.spec.key === spec.key && t.spec.kind === spec.kind);
-      if (dup) {
-        // A newer save of the same file supersedes the queued one; both callers wait for the same transfer.
-        dup.spec = spec;
-        return dup.promise;
+      // A newer save of the same file supersedes the queued one; both callers wait for the same transfer. Only the last
+      // queued task of the key may absorb it: merging into an earlier one would move it ahead of a later delete/rename.
+      const last = sameKey?.[sameKey.length - 1];
+      if (last && last.spec.kind === spec.kind) {
+        last.spec = spec;
+        return last.promise;
       }
     }
     let resolve!: () => void;
@@ -100,7 +136,10 @@ export class TransferQueue extends EventEmitter<QueueEvents> {
     };
     const task: Task = { info, spec, resolve, reject, promise };
     this.cancelledServers.delete(spec.serverId);
-    this.queued.push(task);
+    if (sameKey) sameKey.push(task);
+    else this.waiting.set(spec.key, [task]);
+    this.queuedCount++;
+    if (!sameKey && !this.runningKeys.has(spec.key)) this.readyFor(spec.serverId).push(task);
     this.history.unshift(info);
     if (this.history.length > MAX_HISTORY) this.history.length = MAX_HISTORY;
     this.emit('changed', info);
@@ -108,31 +147,40 @@ export class TransferQueue extends EventEmitter<QueueEvents> {
     return promise;
   }
 
-  private runningFor(serverId: string): number {
-    let n = 0;
-    for (const t of this.running) if (t.spec.serverId === serverId) n++;
-    return n;
-  }
-
-  private keyBusy(key: string, before: Task): boolean {
-    for (const t of this.running) if (t.spec.key === key) return true;
-    for (const t of this.queued) {
-      if (t === before) return false;
-      if (t.spec.key === key) return true;
-    }
-    return false;
+  private readyFor(serverId: string): Fifo<Task> {
+    let fifo = this.ready.get(serverId);
+    if (!fifo) this.ready.set(serverId, (fifo = new Fifo()));
+    return fifo;
   }
 
   private pump(): void {
-    for (const task of [...this.queued]) {
-      const { serverId, key } = task.spec;
-      if (this.runningFor(serverId) >= Math.max(1, this.getConcurrency(serverId))) continue;
-      if (this.keyBusy(key, task)) continue;
-      this.queued.splice(this.queued.indexOf(task), 1);
-      this.running.add(task);
-      void this.execute(task);
+    for (const [serverId, fifo] of this.ready) {
+      const limit = Math.max(1, this.getConcurrency(serverId));
+      while (fifo.length > 0 && (this.runningPerServer.get(serverId) ?? 0) < limit) this.start(fifo.shift()!);
+      if (fifo.length === 0) this.ready.delete(serverId);
     }
-    if (this.queued.length === 0 && this.running.size === 0) this.emit('idle');
+    if (this.queuedCount === 0 && this.running.size === 0) this.emit('idle');
+  }
+
+  private start(task: Task): void {
+    const { key, serverId } = task.spec;
+    const list = this.waiting.get(key)!;
+    list.shift(); // The ready task is always the head of its key.
+    if (list.length === 0) this.waiting.delete(key);
+    this.queuedCount--;
+    this.running.add(task);
+    this.runningKeys.add(key);
+    this.runningPerServer.set(serverId, (this.runningPerServer.get(serverId) ?? 0) + 1);
+    void this.execute(task);
+  }
+
+  private finish(task: Task): void {
+    const { key, serverId } = task.spec;
+    this.running.delete(task);
+    this.runningKeys.delete(key);
+    this.runningPerServer.set(serverId, (this.runningPerServer.get(serverId) ?? 1) - 1);
+    const next = this.waiting.get(key)?.[0];
+    if (next) this.readyFor(next.spec.serverId).push(next);
   }
 
   private async execute(task: Task): Promise<void> {
@@ -161,7 +209,7 @@ export class TransferQueue extends EventEmitter<QueueEvents> {
       task.reject(cancelled ? new RemoteError('Cancelled', 'Transfer cancelled.', info.target, e) : e);
     } finally {
       info.finishedAt = Date.now();
-      this.running.delete(task);
+      this.finish(task);
       this.emit('changed', info);
       this.pump();
     }
@@ -170,14 +218,23 @@ export class TransferQueue extends EventEmitter<QueueEvents> {
   /** Cancels queued tasks and aborts in-flight transfers by dropping their connections. */
   async cancel(serverId?: string): Promise<void> {
     const match = (t: Task) => serverId === undefined || t.spec.serverId === serverId;
-    for (const task of this.queued.filter(match)) {
-      this.queued.splice(this.queued.indexOf(task), 1);
-      task.info.status = 'cancelled';
-      task.info.error = 'Cancelled';
-      task.info.finishedAt = Date.now();
-      task.reject(new RemoteError('Cancelled', 'Transfer cancelled.', task.info.target));
-      this.emit('changed', task.info);
+    for (const [key, list] of this.waiting) {
+      const keep = list.filter((t) => !match(t));
+      for (const task of list.filter(match)) {
+        this.queuedCount--;
+        task.info.status = 'cancelled';
+        task.info.error = 'Cancelled';
+        task.info.finishedAt = Date.now();
+        task.reject(new RemoteError('Cancelled', 'Transfer cancelled.', task.info.target));
+        this.emit('changed', task.info);
+      }
+      if (keep.length) this.waiting.set(key, keep);
+      else this.waiting.delete(key);
     }
+    // Rebuild the ready lists from the remaining heads, in queue order.
+    const heads = [...this.waiting].filter(([key]) => !this.runningKeys.has(key)).map(([, list]) => list[0]);
+    this.ready = new Map();
+    for (const task of heads.sort((a, b) => a.info.id - b.info.id)) this.readyFor(task.spec.serverId).push(task);
     const servers = new Set([...this.running].filter(match).map((t) => t.spec.serverId));
     for (const id of servers) {
       this.cancelledServers.add(id);

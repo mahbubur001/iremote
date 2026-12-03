@@ -2,7 +2,8 @@ import { promises as fs, createReadStream } from 'node:fs';
 import { createHash } from 'node:crypto';
 import { posix, dirname, join, normalize } from 'node:path';
 import type { DeploymentOptions, ServerConfig } from '../config/schema';
-import { RemoteError, type RemoteClient, type RemoteStat } from '../protocol/types';
+import { RemoteError, type ProgressFn, type RemoteClient, type RemoteStat } from '../protocol/types';
+import { writeReplacing } from './safeWrite';
 import type { PathMapper } from './PathMapper';
 import type { StateCache } from './StateCache';
 import type { TransferQueue } from './TransferQueue';
@@ -146,6 +147,18 @@ export class Deployer {
     });
   }
 
+  /** Uploads through a temporary file where possible (see writeReplacing); leftovers are removed over a new connection. */
+  private putFile(client: RemoteClient, t: DeploymentTarget, localPath: string, remotePath: string, progress?: ProgressFn): Promise<void> {
+    return writeReplacing(client, remotePath, (path) => client.upload(localPath, path, progress), (tmp) => this.removeLater(t, tmp));
+  }
+
+  /** Removes a remote file over a fresh pooled connection, e.g. a temporary upload left by a cancelled transfer. */
+  removeLater(t: DeploymentTarget, remotePath: string): void {
+    void this.getPool(t.server.id)
+      .use((c) => c.deleteFile(remotePath))
+      .catch(() => undefined);
+  }
+
   /** Uploads one file through an already-leased client. Returns false if the user chose to skip. */
   async uploadWithClient(
     client: RemoteClient,
@@ -159,14 +172,14 @@ export class Deployer {
       if (conflict && (await this.hooks.onConflict(conflict)) === 'skip') return false;
     }
     try {
-      await client.upload(localPath, remotePath, opts.progress);
+      await this.putFile(client, t, localPath, remotePath, opts.progress);
     } catch (e) {
       // Servers report a missing parent as "no such file" or a generic failure; retry only if the parent is really missing.
       if (!(e instanceof RemoteError) || (e.code !== 'NotFound' && e.code !== 'Unknown')) throw e;
       const parent = posix.dirname(remotePath);
       if (await client.stat(parent)) throw e;
       await this.ensureRemoteDir(client, t, parent);
-      await client.upload(localPath, remotePath, opts.progress);
+      await this.putFile(client, t, localPath, remotePath, opts.progress);
     }
     const local = await fs.stat(localPath);
     if (t.options.preserveTimestamps && client.capabilities.setMtime) {
@@ -359,8 +372,14 @@ export class Deployer {
     return result;
   }
 
-  deleteRemote(t: DeploymentTarget, remotePath: string, isDir: boolean): Promise<void> {
-    return this.queue.enqueue({
+  /**
+   * Deletes a remote file or folder. With `mirrorLocal` (propagating a local delete) a folder is emptied entry by entry
+   * and excluded entries, or entries whose local copy still exists, are kept together with their parent folders.
+   * Resolves with the kept paths.
+   */
+  async deleteRemote(t: DeploymentTarget, remotePath: string, isDir: boolean, opts: { mirrorLocal?: boolean } = {}): Promise<string[]> {
+    const kept: string[] = [];
+    await this.queue.enqueue({
       kind: 'delete',
       serverId: t.server.id,
       serverName: t.server.name,
@@ -369,17 +388,53 @@ export class Deployer {
       key: `${t.server.id}:${remotePath}`,
       run: async (client) => {
         try {
-          if (isDir) await client.deleteDir(remotePath, true);
+          if (isDir && opts.mirrorLocal) kept.push(...(await this.deleteTreeKeeping(client, t, remotePath)));
+          else if (isDir) await client.deleteDir(remotePath, true);
           else await client.deleteFile(remotePath);
         } catch (e) {
           if (!(e instanceof RemoteError && e.code === 'NotFound')) throw e;
         }
         this.cache.delete(t.server.id, remotePath, isDir);
+        if (kept.length) this.hooks.log(`Kept ${kept.length} excluded or still-present item(s) under ${remotePath}: ${kept.slice(0, 5).join(', ')}`);
       },
     });
+    return kept;
   }
 
-  renameRemote(t: DeploymentTarget, from: string, to: string): Promise<void> {
+  /** True when a local delete must not remove this remote entry: it is excluded, or its local copy still exists. */
+  private async keepOnMirroredDelete(t: DeploymentTarget, remotePath: string): Promise<boolean> {
+    if (t.mapper.isRemoteExcluded(remotePath)) return true;
+    const local = t.mapper.toLocal(remotePath);
+    if (!local) return true;
+    if (t.mapper.isLocalExcluded(local)) return true;
+    return fs.lstat(local).then(() => true, () => false);
+  }
+
+  /** Deletes a folder's contents bottom-up, keeping protected entries; returns the kept paths. */
+  private async deleteTreeKeeping(client: RemoteClient, t: DeploymentTarget, dir: string): Promise<string[]> {
+    const kept: string[] = [];
+    for (const e of await client.list(dir)) {
+      const p = posix.join(dir, e.name);
+      if (await this.keepOnMirroredDelete(t, p)) kept.push(p);
+      else if (e.type === 'dir') kept.push(...(await this.deleteTreeKeeping(client, t, p)));
+      else await client.deleteFile(p); // Files and links; links are never followed.
+    }
+    if (kept.length === 0) await client.deleteDir(dir, false);
+    return kept;
+  }
+
+  /** True when `path` exists as spelled; a case-only rename on a case-insensitive server must not see itself. */
+  private async existsExactly(client: RemoteClient, from: string, path: string): Promise<boolean> {
+    if (from.toLowerCase() !== path.toLowerCase()) return !!(await client.stat(path));
+    const name = posix.basename(path);
+    return (await client.list(posix.dirname(path))).some((e) => e.name === name);
+  }
+
+  /**
+   * Renames or moves a remote entry. Most servers silently replace an existing target, so unless `overwrite` is set an
+   * existing target fails with an `Exists` RemoteError (callers ask the user first, then pass `overwrite: true`).
+   */
+  renameRemote(t: DeploymentTarget, from: string, to: string, opts: { overwrite: boolean }): Promise<void> {
     return this.queue.enqueue({
       kind: 'rename',
       serverId: t.server.id,
@@ -388,6 +443,9 @@ export class Deployer {
       target: to,
       key: `${t.server.id}:${from}`,
       run: async (client) => {
+        if (!opts.overwrite && (await this.existsExactly(client, from, to))) {
+          throw new RemoteError('Exists', `${to} already exists.`, to);
+        }
         try {
           await client.rename(from, to);
         } catch (e) {

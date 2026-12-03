@@ -87,6 +87,13 @@ test('nvim remote host: list, open/edit/save with conflict check, new, rename, c
     await assert.rejects(client.call('remoteNewFile', { path: p.root, serverId: 'disk', remotePath: join(p.site, 'js', 'a.js') }), /already exists/);
     await client.call('remoteRename', { path: p.root, serverId: 'disk', from: join(p.site, 'js', 'a.js'), to: join(p.site, 'js', 'b.js') });
     assert.equal(await exists(join(p.site, 'js', 'b.js')), true);
+    // Renaming onto an existing file needs explicit consent.
+    await fs.writeFile(join(p.site, 'js', 'c.js'), 'keep');
+    const clash = await client.call('remoteRename', { path: p.root, serverId: 'disk', from: join(p.site, 'js', 'c.js'), to: join(p.site, 'js', 'b.js') });
+    assert.deepEqual(clash, { exists: true });
+    assert.equal(await exists(join(p.site, 'js', 'c.js')), true);
+    await client.call('remoteRename', { path: p.root, serverId: 'disk', from: join(p.site, 'js', 'c.js'), to: join(p.site, 'js', 'b.js'), overwrite: true });
+    assert.equal(await read(join(p.site, 'js', 'b.js')), 'keep');
     await client.call('remoteChmod', { path: p.root, serverId: 'disk', remotePaths: [join(p.site, 'js', 'b.js')], mode: '600' });
     // Windows has no Unix permission bits (chmod only toggles read-only).
     if (process.platform !== 'win32') assert.equal((await fs.stat(join(p.site, 'js', 'b.js'))).mode & 0o777, 0o600);

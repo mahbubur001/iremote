@@ -38,7 +38,7 @@ storage (`servers.json`), so every project can use it. Mappings and excluded pat
 |---|---|---|
 | `autoUpload` | `never` | Upload changed files automatically to the default server: `always`, `onExplicitSave`, `never` |
 | `skipExternalChanges` | `true` | Skip external changes (git checkout, build tools) |
-| `deleteRemoteOnLocalDelete` | `false` | Delete remote files when local are deleted |
+| `deleteRemoteOnLocalDelete` | `false` | Delete remote files when local are deleted (excluded remote paths inside a deleted folder are kept) |
 | `createEmptyDirectories` | `false` | Create empty directories |
 | `preserveTimestamps` | `true` | Preserve files timestamps |
 | `warnOnNewerRemote` | `timestampAndSize` | Warn when uploading over newer file: `none`, `timestampAndSize`, `content` |

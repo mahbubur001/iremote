@@ -1,6 +1,7 @@
 import { createHash, createHmac } from 'node:crypto';
 
-export type HostKeyStatus = 'trusted' | 'revoked' | 'mismatch' | 'unknown';
+/** 'otherType': no key of the presented type is known, but keys of other types are. */
+export type HostKeyStatus = 'trusted' | 'revoked' | 'mismatch' | 'otherType' | 'unknown';
 
 export interface KnownHostEntry {
   marker?: '@revoked' | '@cert-authority';
@@ -62,12 +63,18 @@ export const checkHostKey = (entries: KnownHostEntry[], host: string, port: numb
     if (e.marker === '@cert-authority' || !hostMatches(e.patterns, host, port)) continue;
     if (e.key === keyB64) return e.marker === '@revoked' ? 'revoked' : 'trusted';
   }
+  let sawOtherType = false;
   for (const e of entries) {
     if (e.marker || !hostMatches(e.patterns, host, port)) continue;
     if (e.keyType === keyType) sawSameType = true;
+    else sawOtherType = true;
   }
-  return sawSameType ? 'mismatch' : 'unknown';
+  return sawSameType ? 'mismatch' : sawOtherType ? 'otherType' : 'unknown';
 };
+
+/** Key types listed (unmarked) for the host. */
+export const knownKeyTypes = (entries: KnownHostEntry[], host: string, port: number): string[] =>
+  [...new Set(entries.filter((e) => !e.marker && hostMatches(e.patterns, host, port)).map((e) => e.keyType))];
 
 /** Revocations anywhere in the file apply regardless of host. */
 export const isRevoked = (entries: KnownHostEntry[], key: Buffer): boolean => {

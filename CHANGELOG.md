@@ -1,5 +1,27 @@
 # Changelog
 
+## 1.2.5
+
+- New Remote Host icon (Activity Bar, Remote Host view, File Transfer panel): an arrow rising from a host into a cloud.
+- Fixed: with *Delete remote files when local are deleted*, deleting a local folder removed excluded paths inside the
+  matching server folder (e.g. `wp-content/uploads`). Excluded entries, and entries whose local copy still exists, are
+  now kept.
+- Fixed: OK in Deployment Settings could erase all global servers (empty window, or a server added in another window).
+  The dialog now applies only its own changes to `servers.json`, which is also watched for changes.
+- Fixed: drag and drop in Remote Host silently replaced a file with the same name; it now asks (Replace / Skip
+  Existing). Neovim's rename/move asks too. Moving a folder into itself is ignored.
+- Security: FTPS data connections are now checked (same TLS session, CA-valid or the accepted certificate).
+- Security (Neovim): a remote file name containing `..\` could write outside the temp folder.
+- Security: an SSH host presenting a key of another type than the known ones gets the "host key changed" warning;
+  known key types are negotiated first, as OpenSSH does.
+- Fixed: "Accept and Remember" on a certificate cancelled the transfer that asked for it.
+- Uploads and remote saves over SFTP and local folders go through a temporary file renamed into place, so a cancelled
+  or dropped transfer no longer leaves a truncated file on the server (permissions are kept).
+- Fixed: an upload queued after a delete of the same file could run before the delete.
+- Fixed: FTP could not re-create a folder deleted through another connection until the connection closed.
+- Fixed: downloads could be mirrored as remote deletes of their temporary file when the file watcher is on.
+- Faster: queueing tens of thousands of files (30,000 tasks: 11 s → 0.2 s); status bar updates are throttled.
+
 ## 1.2.4
 
 - Removed: PhpStorm import (deployment configuration, SSH configurations, Neovim `:IRemote import`).

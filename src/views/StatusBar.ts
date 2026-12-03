@@ -7,6 +7,7 @@ export class StatusBar implements vscode.Disposable {
   private readonly server: vscode.StatusBarItem;
   private readonly transfers: vscode.StatusBarItem;
   private readonly disposables: vscode.Disposable[] = [];
+  private timer?: NodeJS.Timeout;
 
   constructor(
     private readonly config: ConfigStore,
@@ -18,14 +19,23 @@ export class StatusBar implements vscode.Disposable {
     this.transfers.name = 'iRemote Transfers';
     this.transfers.command = 'iremote.showTransferLog';
     const update = () => this.update();
-    queue.on('changed', update);
-    queue.on('idle', update);
+    // Queue events fire several times per file; a folder upload must not flood the window with status bar updates.
+    const schedule = () => {
+      if (this.timer) return;
+      this.timer = setTimeout(() => {
+        this.timer = undefined;
+        this.update();
+      }, 150);
+    };
+    queue.on('changed', schedule);
+    queue.on('idle', schedule);
     this.disposables.push(
       this.server,
       this.transfers,
       new vscode.Disposable(() => {
-        queue.off('changed', update);
-        queue.off('idle', update);
+        queue.off('changed', schedule);
+        queue.off('idle', schedule);
+        if (this.timer) clearTimeout(this.timer);
       }),
       config.onDidChange(update),
       vscode.window.onDidChangeActiveTextEditor(update),

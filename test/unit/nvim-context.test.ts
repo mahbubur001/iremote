@@ -1,0 +1,19 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { join, sep } from 'node:path';
+import { tmpdir } from 'node:os';
+import { tempPathFor, type Context } from '../../src/nvim/context';
+
+test('tempPathFor keeps hostile remote names inside the temp folder', () => {
+  const ctx = { tmpRoot: join(tmpdir(), 'iremote-nvim-test') } as Context;
+  const inside = (p: string) => p.startsWith(join(ctx.tmpRoot, 'srv') + sep);
+  assert.equal(tempPathFor(ctx, 'srv', '/var/www/index.php'), join(ctx.tmpRoot, 'srv', 'var', 'www', 'index.php'));
+  // A file named `..\..\..\Users\me\.zshrc` is a legal name on a Linux server.
+  const evil = tempPathFor(ctx, 'srv', '/srv/..\\..\\..\\..\\..\\..\\Users\\me\\.zshrc');
+  assert.ok(inside(evil), evil);
+  assert.ok(evil.endsWith(join('Users', 'me', '.zshrc')));
+  assert.ok(inside(tempPathFor(ctx, 'srv', '/../../etc/passwd')));
+  assert.ok(tempPathFor(ctx, '..', '/x').startsWith(ctx.tmpRoot + sep));
+  // Windows paths of `local` servers still map to a readable tree.
+  assert.equal(tempPathFor(ctx, 'srv', 'C:\\site\\a.php'), join(ctx.tmpRoot, 'srv', 'C_', 'site', 'a.php'));
+});

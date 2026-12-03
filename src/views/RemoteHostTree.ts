@@ -193,7 +193,10 @@ export class RemoteHostTree implements vscode.TreeDataProvider<RemoteNode>, vsco
     const internal = data.get(TREE_MIME);
     if (internal) {
       const items = internal.value as { serverId: string; path: string }[];
-      const sources = items.filter((i) => i.serverId === server.id && posix.dirname(i.path) !== targetDir && i.path !== targetDir).map((i) => i.path);
+      // Skip no-op moves and moving a folder into itself or one of its subfolders.
+      const sources = items
+        .filter((i) => i.serverId === server.id && posix.dirname(i.path) !== targetDir && i.path !== targetDir && !targetDir.startsWith(`${i.path}/`))
+        .map((i) => i.path);
       if (sources.length) await this.handlers?.move(server, sources, targetDir);
       return;
     }

@@ -2,6 +2,13 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createHmac, randomBytes } from 'node:crypto';
 import { normalizeProjectConfig, toJson } from '../../src/config/normalize';
+import { mergeGlobalServers } from '../../src/config/globalServers';
+import type { GlobalServer } from '../../src/config/schema';
+import { HostKeyTrust, type HostKeyQuestion, type TrustedKeys } from '../../src/config/HostKeyTrust';
+import { hostKeyAlgorithms } from '../../src/protocol/SftpClient';
+import { mkdtempSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { checkHostKey, fingerprintSha256, hostMatches, isRevoked, parseKnownHosts } from '../../src/config/KnownHosts';
 
 test('normalizeProjectConfig fills defaults, drops invalid servers and reports problems', () => {
@@ -56,8 +63,61 @@ test('known_hosts: plain, port, hashed, negated, revoked and mismatch', () => {
   assert.equal(checkHostKey(entries, 'ported.host', 22, 'ssh-ed25519', key), 'unknown');
   assert.equal(checkHostKey(entries, 'secret.host', 2222, 'ssh-ed25519', key), 'trusted');
   assert.equal(checkHostKey(entries, 'example.com', 22, 'ssh-ed25519', randomBytes(51)), 'mismatch');
+  assert.equal(checkHostKey(entries, 'example.com', 22, 'ssh-rsa', randomBytes(51)), 'otherType');
   assert.ok(hostMatches(['*.corp', '!evil.corp'], 'a.corp', 22));
   assert.ok(!hostMatches(['*.corp', '!evil.corp'], 'evil.corp', 22));
   assert.ok(isRevoked(entries, other));
   assert.match(fingerprintSha256(key), /^SHA256:[A-Za-z0-9+/]+$/);
+});
+
+test('mergeGlobalServers applies only the dialog\'s own changes to the servers on disk', () => {
+  const srv = (id: string, host = 'h'): GlobalServer => ({ id, name: id.toUpperCase(), type: 'sftp', host, rootPath: '/' });
+  // The dialog opened with a and b; meanwhile another window added c and changed b's host.
+  const onDisk = [srv('a'), srv('b', 'other-window'), srv('c')];
+  const opened = [srv('a'), srv('b')];
+  // In the dialog: a edited, b untouched, d added.
+  const merged = mergeGlobalServers(onDisk, opened, [srv('a', 'edited'), srv('b'), srv('d')]);
+  assert.deepEqual(merged, [srv('a', 'edited'), srv('b', 'other-window'), srv('c'), srv('d')]);
+  // b removed (or made project-only) in the dialog.
+  assert.deepEqual(mergeGlobalServers(onDisk, opened, [srv('a')]).map((s) => s.id), ['a', 'c']);
+  // A dialog without projects showed no servers: saving it must not erase anything.
+  assert.deepEqual(mergeGlobalServers(onDisk, [], []), onDisk);
+  // Key order does not count as a change.
+  const reordered = { rootPath: '/', host: 'h', type: 'sftp', name: 'B', id: 'b' } as GlobalServer;
+  assert.deepEqual(mergeGlobalServers(onDisk, opened, [srv('a'), reordered]), onDisk);
+});
+
+test('a host presenting a key of another type than the known ones gets the "changed" warning', async () => {
+  const host = 'iremote-keytype.invalid';
+  const known = join(mkdtempSync(join(tmpdir(), 'iremote-kh-')), 'known_hosts');
+  const ed = randomBytes(51);
+  writeFileSync(known, `${host} ssh-ed25519 ${ed.toString('base64')}\n`);
+  let store: TrustedKeys = {};
+  const asked: HostKeyQuestion['kind'][] = [];
+  const trust = new HostKeyTrust({
+    extraKnownHostsFiles: () => [known],
+    load: () => store,
+    save: async (k) => void (store = k),
+    ask: async (q) => (asked.push(q.kind), 'once'),
+  });
+  assert.deepEqual(await trust.knownTypes(host, 22), ['ssh-ed25519']);
+  assert.equal(await trust.verify(host, 22, 'ssh-ed25519', ed), true);
+  // "Trust Once" is not offered for it: the answer 'once' is refused.
+  assert.equal(await trust.verify(host, 22, 'ssh-rsa', randomBytes(51)), false);
+  assert.deepEqual(asked, ['changed']);
+
+  // The same applies to keys accepted in iRemote's own store.
+  store = { [`[other.invalid]:2222`]: [{ type: 'ssh-ed25519', key: ed.toString('base64') }] };
+  assert.equal(await trust.verify('other.invalid', 2222, 'ecdsa-sha2-nistp256', randomBytes(51)), false);
+  assert.deepEqual(asked, ['changed', 'changed']);
+  // A really new host still gets the ordinary prompt.
+  assert.equal(await trust.verify('new.invalid', 22, 'ssh-ed25519', randomBytes(51)), true);
+  assert.deepEqual(asked, ['changed', 'changed', 'unknown']);
+});
+
+test('hostKeyAlgorithms negotiates already-known key types first', () => {
+  assert.equal(hostKeyAlgorithms([]), undefined);
+  assert.deepEqual(hostKeyAlgorithms(['ssh-rsa'])?.slice(0, 3), ['rsa-sha2-512', 'rsa-sha2-256', 'ssh-rsa']);
+  assert.equal(hostKeyAlgorithms(['ssh-rsa'])?.[3], 'ssh-ed25519');
+  assert.deepEqual(hostKeyAlgorithms(['ecdsa-sha2-nistp256', 'sk-unknown'])?.[0], 'ecdsa-sha2-nistp256');
 });

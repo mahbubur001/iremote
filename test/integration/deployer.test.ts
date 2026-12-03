@@ -173,7 +173,7 @@ for (const b of backends) {
     test('rename and delete propagate and keep the cache in sync', async () => {
       await deployer.uploadFile(target, join(project, 'src/new.php'), false);
       assert.ok(cache.get(target.server.id, `${remoteRoot}/src/new.php`));
-      await deployer.renameRemote(target, `${remoteRoot}/src/new.php`, `${remoteRoot}/src/renamed.php`);
+      await deployer.renameRemote(target, `${remoteRoot}/src/new.php`, `${remoteRoot}/src/renamed.php`, { overwrite: false });
       assert.equal(cache.get(target.server.id, `${remoteRoot}/src/new.php`), undefined);
       assert.ok(cache.get(target.server.id, `${remoteRoot}/src/renamed.php`));
       await deployer.deleteRemote(target, `${remoteRoot}/src/lib`, true);

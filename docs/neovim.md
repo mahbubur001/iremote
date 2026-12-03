@@ -76,7 +76,9 @@ require("neo-tree").setup({
 Automatic upload follows the project's options exactly like VS Code / PhpStorm:
 
 - `:write` uploads when `autoUpload` is `always` or `onExplicitSave`; files created in neo-tree upload in `always` mode.
-- Deleting / renaming / moving in neo-tree is mirrored on the server (`deleteRemoteOnLocalDelete` for deletes).
+- Deleting / renaming / moving in neo-tree is mirrored on the server (`deleteRemoteOnLocalDelete` for deletes;
+  excluded remote paths inside a deleted folder are kept).
+- Renaming or moving in the Remote Host asks before replacing an existing file.
 - With `always` and `skipExternalChanges: false`, a recursive watcher uploads changes made outside Neovim (git
   checkout, build tools) and propagates their deletions; `.git` is ignored.
 - Mappings, excluded paths and *warn when uploading over newer file* (Overwrite / Compare / Skip) apply throughout.

@@ -24,8 +24,11 @@ mkdirp, delete, rename, chmod, setMtime, exec. Rules:
 - No `vscode` imports, so the same code runs in plain Node integration tests.
 - Errors are mapped to `RemoteError` with a code (`NotFound`, `Auth`, `HostKey`, `Certificate`, `Cancelled`, …);
   callers branch on the code, never on library-specific messages.
-- `capabilities` describe what a server can do (`chmod`, `setMtime`, `exec`, `reliableMtime`). FTP detects `MFMT`
-  at login; WebDAV cannot chmod or set times.
+- `capabilities` describe what a server can do (`chmod`, `setMtime`, `exec`, `reliableMtime`, `atomicRename`). FTP
+  detects `MFMT` at login; WebDAV cannot chmod or set times; SFTP (OpenSSH `posix-rename`) and local folders rename
+  over an existing file atomically.
+- FTPS checks every data connection: it must resume the control connection's TLS session or present a CA-valid or the
+  already accepted certificate.
 - Remote paths are POSIX strings. Files are transferred as bytes, never re-encoded.
 
 ## Connections — `src/core/ServerManager.ts`, `ConnectionPool.ts`
@@ -35,16 +38,26 @@ The pool creates `DeferredClient`s: the credentials are resolved only when a con
 (keychain, password / passphrase prompts with retry, `~/.ssh/config`, SSH agent, jump host, known_hosts and TLS
 certificate checks). The pool opens the first connection alone (so a bad password is asked once, not per parallel
 request), then grows up to `maxConnections`, closes idle connections and retries once when a reused connection turns
-out to be dead.
+out to be dead. A pinned certificate is not part of the pool's identity: "Accept and Remember" saves it without
+rebuilding the pool (which would cancel the operation that asked), and new connections read the current pin. SSH
+negotiates host key types already known for the host first; a host that presents only an unknown type although other
+types are known gets the "host key changed" warning, not the first-connection prompt.
 
 ## Transfers — `TransferQueue`, `Deployer`, `StateCache`
 
 - **`TransferQueue`** runs every transfer and feeds the File Transfer view and status bar. Tasks with the same key run
-  in order; queued uploads of the same file are merged; cancel drops in-flight connections.
+  in order (per-key FIFOs plus per-server ready lists, so large folder uploads never rescan the queue); a queued upload
+  of the same file is merged only into the last task of that key; cancel drops in-flight connections.
 - **`Deployer`** maps local paths to remote ones, creates missing folders, applies permissions and timestamps, and
   records the result in `StateCache`. Before an upload it can check whether the remote file changed since the last
   transfer (*warn when uploading over newer file*). It also remembers its own local writes from downloads so
-  auto-upload doesn't send them straight back.
+  auto-upload doesn't send them straight back (nor treats the download's temp-file rename as a delete).
+- **`safeWrite`** — uploads and remote saves go to a hidden temporary sibling that is renamed over the file (keeping
+  its permissions) where the server renames atomically, so a cancel or dropped connection never leaves a truncated
+  live file. Symlinked targets, other servers and folders that refuse new files are written in place.
+- Deletes that mirror a local delete (`deleteRemoteOnLocalDelete`) empty a remote folder entry by entry and keep
+  excluded entries (and entries whose local copy still exists) with their parent folders. Renames/moves in the Remote
+  Host refuse to replace an existing target unless the user confirmed it (`overwrite`).
 - **`StateCache`** stores remote mtime/size, local mtime/size and SHA-1 per server and remote path after each transfer.
   It is the baseline for conflict checks and sync classification.
 - **`SyncEngine`** walks both sides and classifies each file (local-only, remote-only, changed locally / remotely /
@@ -53,7 +66,9 @@ out to be dead.
 ## Configuration — `src/config/`
 
 - **`ConfigStore`** loads `.vscode/iremote.json` for every workspace folder plus shared servers from global storage,
-  reloads on file changes and writes atomically. A server resolved for a project combines the definition with that
+  reloads on file changes (including `servers.json`, which other windows and Neovim also write) and writes atomically.
+  Global servers are edited as they are on disk at save time; the Deployment dialog applies only the servers it added,
+  changed or removed (`globalServers.ts`). A server resolved for a project combines the definition with that
   project's mappings. It caches one `PathMapper` per project and server.
 - **`normalize.ts`** sanitizes all input, from disk or from the settings UI. `schema.ts` holds the types and defaults;
   `schemas/iremote.schema.json` must be kept in sync with it.
