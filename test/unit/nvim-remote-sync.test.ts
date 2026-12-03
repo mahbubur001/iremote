@@ -262,7 +262,8 @@ test('nvim: up-to-date uploads are skipped and remote changes to mapped local fi
     assert.deepEqual(await client.call('localRemoteCheck', { paths: [file] }), []);
     await fs.writeFile(join(p.site, 'page.php'), 'changed on the server');
     const changed = await client.call<{ path: string; remotePath: string; localEdits: boolean }[]>('localRemoteCheck', { paths: [file] });
-    assert.deepEqual(changed.map((c) => [c.path, c.remotePath, c.localEdits]), [[file, join(p.site, 'page.php'), false]]);
+    // Remote paths are reported with "/" (PathMapper), also for local servers on Windows.
+    assert.deepEqual(changed.map((c) => [c.path, c.remotePath, c.localEdits]), [[file, join(p.site, 'page.php').replace(/\\/g, '/'), false]]);
     // The same server version is announced only once.
     assert.deepEqual(await client.call('localRemoteCheck', { paths: [file] }), []);
 
