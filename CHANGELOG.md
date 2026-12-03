@@ -4,6 +4,8 @@
 
 - Fixed (Windows): saving to a `local` server with backslash paths (`C:\site\index.php`) failed because the
   temporary upload file was named outside its folder.
+- Security: updated `minimatch` (11.0.10) and `fast-xml-parser` (5.12.1, WebDAV responses) for denial-of-service
+  advisories; development tools updated too (`npm audit`: 0 vulnerabilities).
 
 ## 1.2.5
 
