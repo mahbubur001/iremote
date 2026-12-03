@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.2.6
+
+- Fixed (Windows): saving to a `local` server with backslash paths (`C:\site\index.php`) failed because the
+  temporary upload file was named outside its folder.
+
 ## 1.2.5
 
 - New Remote Host icon (Activity Bar, Remote Host view, File Transfer panel): an arrow rising from a host into a cloud.

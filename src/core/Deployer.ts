@@ -3,7 +3,7 @@ import { createHash } from 'node:crypto';
 import { posix, dirname, join, normalize } from 'node:path';
 import type { DeploymentOptions, ServerConfig } from '../config/schema';
 import { RemoteError, type ProgressFn, type RemoteClient, type RemoteStat } from '../protocol/types';
-import { writeReplacing } from './safeWrite';
+import { splitRemote, writeReplacing } from './safeWrite';
 import type { PathMapper } from './PathMapper';
 import type { StateCache } from './StateCache';
 import type { TransferQueue } from './TransferQueue';
@@ -426,8 +426,8 @@ export class Deployer {
   /** True when `path` exists as spelled; a case-only rename on a case-insensitive server must not see itself. */
   private async existsExactly(client: RemoteClient, from: string, path: string): Promise<boolean> {
     if (from.toLowerCase() !== path.toLowerCase()) return !!(await client.stat(path));
-    const name = posix.basename(path);
-    return (await client.list(posix.dirname(path))).some((e) => e.name === name);
+    const { dir, name } = splitRemote(path);
+    return (await client.list(dir || '.')).some((e) => e.name === name);
   }
 
   /**

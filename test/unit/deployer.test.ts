@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { LocalClient } from '../../src/protocol/LocalClient';
 import { RemoteError } from '../../src/protocol/types';
-import { writeReplacing } from '../../src/core/safeWrite';
+import { tempNameFor, writeReplacing } from '../../src/core/safeWrite';
 import { ConnectionPool } from '../../src/core/ConnectionPool';
 import { TransferQueue } from '../../src/core/TransferQueue';
 import { StateCache } from '../../src/core/StateCache';
@@ -147,4 +147,11 @@ test('symlinked targets and servers without atomic rename are written in place',
   const plain = Object.assign(Object.create(client) as LocalClient, { capabilities: { ...client.capabilities, atomicRename: false } });
   await writeReplacing(plain, rp('x.php'), async (p) => void written.push(p), () => undefined);
   assert.deepEqual(written, [rp('x.php')]);
+});
+
+test('temporary upload names stay next to the target for POSIX and Windows paths', () => {
+  assert.match(tempNameFor('/var/www/index.php'), /^\/var\/www\/\.index\.php\.[0-9a-f]{16}\.iremote-tmp$/);
+  assert.match(tempNameFor('C:\\site\\index.php'), /^C:\\site\\\.index\.php\.[0-9a-f]{16}\.iremote-tmp$/);
+  assert.match(tempNameFor('/C:/site/index.php'), /^\/C:\/site\/\.index\.php\./);
+  assert.match(tempNameFor('index.php'), /^\.index\.php\./);
 });

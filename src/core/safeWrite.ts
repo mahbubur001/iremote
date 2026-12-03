@@ -1,10 +1,20 @@
-import { posix } from 'node:path';
 import { randomBytes } from 'node:crypto';
 import { RemoteError, type RemoteClient } from '../protocol/types';
 
-/** Hidden, unguessable and non-executable (no `.php` at the end), so a leftover is never served or run. */
-export const tempNameFor = (remotePath: string): string =>
-  posix.join(posix.dirname(remotePath), `.${posix.basename(remotePath)}.${randomBytes(8).toString('hex')}.iremote-tmp`);
+/**
+ * Hidden, unguessable and non-executable (no `.php` at the end), so a leftover is never served or run. `local` servers
+ * on Windows may use backslash paths (C:\site\index.php), so the name is split at the last separator of either kind.
+ */
+export const tempNameFor = (remotePath: string): string => {
+  const { dir, name } = splitRemote(remotePath);
+  return `${dir}.${name}.${randomBytes(8).toString('hex')}.iremote-tmp`;
+};
+
+/** Folder part (with its trailing separator) and name of a remote path; either separator counts. */
+export const splitRemote = (remotePath: string): { dir: string; name: string } => {
+  const cut = Math.max(remotePath.lastIndexOf('/'), remotePath.lastIndexOf('\\')) + 1;
+  return { dir: remotePath.slice(0, cut), name: remotePath.slice(cut) };
+};
 
 /**
  * Writes a remote file so that an interruption (cancel, dropped connection) never leaves the live file truncated.
