@@ -13,9 +13,10 @@ export class StatusBar implements vscode.Disposable {
     private readonly config: ConfigStore,
     private readonly queue: TransferQueue,
   ) {
-    this.server = vscode.window.createStatusBarItem('iremote.server', vscode.StatusBarAlignment.Left, 50);
+    // Right side, before the editor's Ln/Col (priority 100.5): IDE-wide state sits with the file facts, as in PhpStorm.
+    this.server = vscode.window.createStatusBarItem('iremote.server', vscode.StatusBarAlignment.Right, 200);
     this.server.name = 'iRemote Default Server';
-    this.transfers = vscode.window.createStatusBarItem('iremote.transfers', vscode.StatusBarAlignment.Left, 49);
+    this.transfers = vscode.window.createStatusBarItem('iremote.transfers', vscode.StatusBarAlignment.Right, 199);
     this.transfers.name = 'iRemote Transfers';
     this.transfers.command = 'iremote.showTransferLog';
     const update = () => this.update();

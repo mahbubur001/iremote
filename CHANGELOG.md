@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.4.2
+
+- The default server and transfer items moved to the right side of the status bar, before the editor's Ln / Col,
+  so the left side stays for project, Git and run items (PhpStorm / IntelliJ order).
+
 ## 1.4.1
 
 - Fix: **Show Size / Show Date / Show Permissions** failed with "Unable to write to User Settings because
