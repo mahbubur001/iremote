@@ -1,5 +1,6 @@
 import * as assert from 'node:assert/strict';
-import { statSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
 import * as vscode from 'vscode';
 import type { TestApi } from '../../src/extension';
 import type { RemoteNode } from '../../src/views/RemoteHostTree';
@@ -82,5 +83,49 @@ describe('Remote Host (local server)', () => {
     await vscode.window.tabGroups.close(tab!);
     await done;
     if (posixPerms) assert.equal(statSync(`${serverRoot}/two-kb.txt`).mode & 0o777, 0o640);
+  });
+
+  describe('paste from the Explorer', () => {
+    const workspaceRoot = () => vscode.workspace.workspaceFolders![0].uri.fsPath;
+    const server = async () => (await api.remoteHost.getChildren())[0];
+
+    it('⌘C on an Explorer folder, ⌘V on the server uploads it with its contents', async () => {
+      const folder = join(workspaceRoot(), 'explorer-copy');
+      mkdirSync(join(folder, 'sub'), { recursive: true });
+      writeFileSync(join(folder, 'sub', 'a.txt'), 'from the explorer');
+
+      // Select the folder in the Explorer and give it focus, as a click there would.
+      await vscode.commands.executeCommand('revealInExplorer', vscode.Uri.file(folder));
+      await vscode.commands.executeCommand('workbench.files.action.focusFilesExplorer');
+      await vscode.commands.executeCommand('iremote.explorer.copy');
+      await vscode.commands.executeCommand('iremote.remote.paste', await server());
+
+      const uploaded = join(serverRoot, 'explorer-copy', 'sub', 'a.txt');
+      await eventually(() => existsSync(uploaded), Boolean);
+      assert.equal(readFileSync(uploaded, 'utf8'), 'from the explorer');
+    });
+
+    it('an Explorer copy is forgotten once something else is copied', async () => {
+      const file = join(workspaceRoot(), 'stale.txt');
+      writeFileSync(file, 'stale');
+      await vscode.commands.executeCommand('revealInExplorer', vscode.Uri.file(file));
+      await vscode.commands.executeCommand('workbench.files.action.focusFilesExplorer');
+      await vscode.commands.executeCommand('iremote.explorer.copy');
+      await vscode.env.clipboard.writeText('some other text');
+      await vscode.commands.executeCommand('iremote.remote.paste', await server());
+      await new Promise((r) => setTimeout(r, 500));
+      assert.equal(existsSync(join(serverRoot, 'stale.txt')), false);
+    });
+
+    it('local paths on the clipboard are uploaded into the folder pasted on', async () => {
+      const file = join(workspaceRoot(), 'by-path.txt');
+      writeFileSync(file, 'by path');
+      await vscode.env.clipboard.writeText(file);
+      await vscode.commands.executeCommand('iremote.remote.paste', await entry('dir'));
+
+      const uploaded = join(serverRoot, 'dir', 'by-path.txt');
+      await eventually(() => existsSync(uploaded), Boolean);
+      assert.equal(readFileSync(uploaded, 'utf8'), 'by path');
+    });
   });
 });
