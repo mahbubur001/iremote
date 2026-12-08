@@ -30,7 +30,7 @@ dialogs as PhpStorm's **Deployment** settings and **Remote Host** tool window.
 | Upload to a group of servers | ✓ **Upload to Several Servers…** (multi-select, remembered per project) |
 | Open in Browser (web path) | ✓ **Open in Browser**, and **Open in Browser** / **Copy Web URL** in Remote Host |
 | Sync with Deployed to… | ✓ side-by-side dialog with per-file direction; files deleted on one side are shown as deleted and the delete is proposed; **Sync with Local…** from a Remote Host folder |
-| Remote Host tool window | ✓ one server at a time (**Choose Server…** switches it), browse, edit, create, rename, delete, chmod, copy / cut / paste / duplicate (⌘C ⌘X ⌘V; between servers too), drag & drop (asks before replacing; drop on the editor to open); **Add Server as Workspace Folder** |
+| Remote Host tool window | ✓ one server at a time (**Choose Server…** switches it), browse, edit, create, rename, delete, chmod, copy / cut / paste / duplicate (⌘C ⌘X ⌘V; between servers too), drag & drop (asks before replacing; drop on the editor to open); ⌘C in the Explorer → ⌘V in the Remote Host uploads; **Add Server as Workspace Folder** |
 | Edit remote file | ✓ native editor via the `iremote://` file system; saving writes to the server |
 | Notify about remote changes | ✓ open remote files are re-checked when VS Code regains focus; open local files changed on the default server get a Compare / Download notice |
 | File Transfer tool window | ✓ panel with direction, progress, duration and errors; **Cancel Pending Transfers**, **Disconnect All Servers**, **Forget Saved Credentials…** |

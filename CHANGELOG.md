@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.4.3
+
+- Remote Host: **paste files from the Explorer**. ⌘C / Ctrl+C on files or folders in the Explorer, then ⌘V / Ctrl+V
+  on a Remote Host folder uploads them there (the Explorer's own copy / paste keeps working). Local paths on the
+  clipboard (Explorer "Copy Path", a terminal) are uploaded the same way. Dragging from the Explorer still works too.
+
 ## 1.4.2
 
 - The default server and transfer items moved to the right side of the status bar, before the editor's Ln / Col,

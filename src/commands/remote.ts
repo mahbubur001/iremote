@@ -1,6 +1,6 @@
 import * as vscode from 'vscode';
 import { promises as fs } from 'node:fs';
-import { posix, basename } from 'node:path';
+import { posix, basename, isAbsolute } from 'node:path';
 import type { Services } from '../services';
 import type { ResolvedServer } from '../config/ConfigStore';
 import { SERVER_TYPE_LABELS } from '../config/schema';
@@ -66,11 +66,26 @@ export const registerRemoteCommands = (s: Services): vscode.Disposable[] => {
 
   tree.setHandlers({ dropFiles: uploadInto, move: moveInto });
 
-  /** Remote Host clipboard (Copy / Cut → Paste), like a file manager's. */
-  let clipboard: { op: 'copy' | 'cut'; items: EntryNode[] } | undefined;
+  /**
+   * Remote Host clipboard (Copy / Cut → Paste), like a file manager's. `local` holds files copied in the Explorer
+   * (⌘C there): pasted into the Remote Host they are uploaded. `stamp` is the system clipboard text right after that
+   * copy; once it differs something else was copied since, and the entry is stale.
+   */
+  let clipboard: { op: 'copy' | 'cut'; items: EntryNode[] } | { op: 'local'; files: vscode.Uri[]; stamp: string } | undefined;
   const setClipboard = (value: typeof clipboard) => {
     clipboard = value;
-    void vscode.commands.executeCommand('setContext', 'iremote.remoteClipboard', !!value?.items.length);
+    const filled = !!value && (value.op === 'local' ? value.files.length : value.items.length) > 0;
+    void vscode.commands.executeCommand('setContext', 'iremote.remoteClipboard', filled);
+  };
+
+  /** Clipboard text that lists only existing absolute local paths (Explorer "Copy Path", a terminal, …), as URIs. */
+  const localPathsIn = async (text: string): Promise<vscode.Uri[]> => {
+    const lines = text.split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
+    if (!lines.length || lines.length > 1000) return [];
+    const uris = lines.map((l) => (l.startsWith('file://') ? vscode.Uri.parse(l) : vscode.Uri.file(l)));
+    if (!uris.every((u) => isAbsolute(u.fsPath))) return [];
+    const exist = await Promise.all(uris.map((u) => fs.stat(u.fsPath).then(() => true, () => false)));
+    return exist.every(Boolean) ? uris : [];
   };
 
   /** "index.php" → "index copy.php", "index copy 2.php", … (folders: "name copy"). */
@@ -370,13 +385,33 @@ export const registerRemoteCommands = (s: Services): vscode.Disposable[] => {
       'iremote.remote.paste',
       guarded('Paste', async (node?: RemoteNode) => {
         const [n] = selection(node);
-        if (!n || !clipboard?.items.length) return;
+        if (!n) return;
         const dir = n.kind === 'server' ? nodePath(n) : isDirStat(n.stat) ? n.path : posix.dirname(n.path);
-        const { op, items } = clipboard;
-        if (op === 'cut') setClipboard(undefined); // A cut is pasted once.
-        await pasteInto(n.server, dir, op, items);
+        const text = await vscode.env.clipboard.readText();
+        if (clipboard?.op === 'local' && clipboard.stamp !== text) setClipboard(undefined);
+        if (clipboard?.op === 'local') return uploadInto(n.server, dir, clipboard.files);
+        if (clipboard?.items.length) {
+          const { op, items } = clipboard;
+          if (op === 'cut') setClipboard(undefined); // A cut is pasted once.
+          return pasteInto(n.server, dir, op, items);
+        }
+        // Nothing copied here: local paths on the system clipboard are uploaded.
+        const files = await localPathsIn(text);
+        if (files.length) await uploadInto(n.server, dir, files);
       }),
     ),
+    // ⌘C in the Explorer: the normal Explorer copy, and the selection is remembered so ⌘V in the Remote Host uploads
+    // it. VS Code keeps Explorer copies in a private clipboard format, so the paths are read through "Copy Path".
+    vscode.commands.registerCommand('iremote.explorer.copy', async () => {
+      let files: vscode.Uri[];
+      try {
+        await vscode.commands.executeCommand('copyFilePath');
+        files = await localPathsIn(await vscode.env.clipboard.readText());
+      } finally {
+        await vscode.commands.executeCommand('filesExplorer.copy');
+      }
+      if (files.length) setClipboard({ op: 'local', files, stamp: await vscode.env.clipboard.readText() });
+    }),
     vscode.commands.registerCommand(
       'iremote.remote.duplicate',
       guarded('Duplicate', async (node?: RemoteNode, nodes?: RemoteNode[]) => {
