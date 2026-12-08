@@ -74,11 +74,11 @@ describe('Remote Host (local server)', () => {
     const isDialog = (t: vscode.Tab) =>
       (t.input instanceof vscode.TabInputCustom && t.input.viewType === 'iremote.permissions') ||
       (t.input instanceof vscode.TabInputWebview && t.input.viewType.includes('iremote.permissions'));
+    // The tab can show a placeholder label for a moment before the panel's title is applied.
     const tab = await eventually(
       () => vscode.window.tabGroups.all.flatMap((g) => g.tabs).find(isDialog),
-      (t) => !!t,
+      (t) => t?.label === "File 'two-kb.txt' Permissions",
     );
-    assert.equal(tab?.label, "File 'two-kb.txt' Permissions");
     await vscode.window.tabGroups.close(tab!);
     await done;
     if (posixPerms) assert.equal(statSync(`${serverRoot}/two-kb.txt`).mode & 0o777, 0o640);
