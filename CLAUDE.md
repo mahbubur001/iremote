@@ -21,6 +21,7 @@ npm run test:servers:up  # Docker: SFTP :2222, ProFTPD FTP/FTPS :2121, vsftpd :2
 npm run test:integration # protocol contract + Deployer/Sync tests against the containers
 npm run test:e2e         # mocha inside a downloaded VS Code, against the SFTP container (+ the local suite)
 npm run test:e2e:local   # e2e against a local-folder server, no Docker (Remote Host view options, dialogs)
+npm run test:ui          # Playwright clicks through the webviews (Remote Host, settings, permissions) in real VS Code
 npm run test:servers:down
 ```
 

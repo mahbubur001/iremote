@@ -51,6 +51,7 @@ jobs:
       - run: npm run test:servers:up
       - run: npm run test:integration
       - run: xvfb-run -a npm run test:e2e
+      - run: xvfb-run -a npm run test:ui
       - name: Server logs
         if: failure()
         run: docker compose -f test/docker-compose.yml logs

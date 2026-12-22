@@ -1,0 +1,226 @@
+/**
+ * UI tests: the webviews (Remote Host, Deployment settings, Change Permissions) driven through a real VS Code with
+ * Playwright, against a local-folder server. Extension tests cannot reach a webview's DOM; these catch what they
+ * miss: clicks and key presses that must survive re-renders, focus handling, and keybindings from inside webviews.
+ */
+import { after, before, describe, it } from 'node:test';
+import assert from 'node:assert/strict';
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, statSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join, resolve } from 'node:path';
+import { _electron, type ElectronApplication, type Frame, type Page } from 'playwright-core';
+import { downloadAndUnzipVSCode } from '@vscode/test-electron';
+
+const repo = resolve(__dirname, '..', '..');
+const isMac = process.platform === 'darwin';
+const mod = isMac ? 'Meta' : 'Control';
+
+const base = mkdtempSync(join(tmpdir(), 'iremote-ui-'));
+const workspace = join(base, 'project');
+const serverRoot = join(base, 'server').split('\\').join('/');
+const userData = join(base, 'user-data');
+
+const write = (path: string, data = 'x') => {
+  mkdirSync(join(path, '..'), { recursive: true });
+  writeFileSync(path, data);
+};
+
+/** Polls until `fn` returns a truthy value (webviews render asynchronously). */
+const eventually = async <T>(fn: () => Promise<T> | T, what: string, timeoutMs = 15_000): Promise<T> => {
+  const start = Date.now();
+  let last: unknown;
+  while (Date.now() - start < timeoutMs) {
+    try {
+      const v = await fn();
+      if (v) return v;
+    } catch (e) {
+      last = e;
+    }
+    await new Promise((r) => setTimeout(r, 150));
+  }
+  throw new Error(`Timed out: ${what}${last ? ` (${String(last)})` : ''}`);
+};
+
+describe('webviews in VS Code', { timeout: 240_000 }, () => {
+  let app: ElectronApplication;
+  let win: Page;
+
+  const frameWith = (selector: string): Promise<Frame> =>
+    eventually(async () => {
+      for (const f of win.frames()) if (await f.$(selector).catch(() => null)) return f;
+      return undefined;
+    }, `a webview with ${selector}`) as Promise<Frame>;
+
+  const runCommand = async (title: string) => {
+    await win.keyboard.press('F1');
+    await win.locator('.quick-input-widget input').waitFor();
+    await win.keyboard.type(title);
+    await win.waitForTimeout(300);
+    await win.keyboard.press('Enter');
+  };
+
+  /** Answers a VS Code dialog (rendered in the DOM: window.dialogStyle = custom) with the given button. */
+  const answerDialog = async (button: string) => {
+    const box = win.locator('.monaco-dialog-box');
+    await box.waitFor({ timeout: 10_000 });
+    await box.locator('.dialog-buttons a.monaco-button', { hasText: button }).first().click();
+  };
+
+  before(async () => {
+    write(join(serverRoot, 'site', 'index.php'), '<?php');
+    write(join(serverRoot, 'site', 'robots.txt'), 'User-agent: *');
+    write(join(serverRoot, 'site', 'about.php'), '<?php // about');
+    mkdirSync(join(serverRoot, 'site', 'assets'), { recursive: true });
+    write(join(workspace, '.vscode', 'iremote.json'), JSON.stringify({
+      version: 1,
+      defaultServer: 'local',
+      servers: [{ id: 'local', name: 'UI Local', type: 'local', host: '', rootPath: serverRoot, mappings: [{ local: '', remote: '/site', web: '/' }] }],
+    }));
+    write(join(userData, 'User', 'settings.json'), JSON.stringify({
+      'window.dialogStyle': 'custom',
+      'iremote.settings.openIn': 'editor',
+      'workbench.startupEditor': 'none',
+      'security.workspace.trust.enabled': false,
+      'git.enabled': false,
+      'chat.disableAIFeatures': true,
+      'workbench.secondarySideBar.defaultVisibility': 'hidden',
+    }));
+    const executablePath = await downloadAndUnzipVSCode('stable');
+    app = await _electron.launch({
+      executablePath,
+      args: [
+        `--extensionDevelopmentPath=${repo}`,
+        `--user-data-dir=${userData}`,
+        `--extensions-dir=${join(base, 'extensions')}`,
+        '--skip-welcome',
+        '--skip-release-notes',
+        '--disable-workspace-trust',
+        ...(process.platform === 'linux' ? ['--no-sandbox', '--disable-gpu-sandbox'] : []),
+        workspace,
+      ],
+    });
+    win = await app.firstWindow();
+    await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0]?.setSize(1400, 900));
+    await win.waitForSelector('.monaco-workbench', { timeout: 60_000 });
+  });
+
+  after(async () => {
+    await app?.close();
+  });
+
+  describe('Remote Host', () => {
+    let rh: Frame;
+    const row = (name: string) => rh.locator(`.row[data-path="${serverRoot}/site/${name}"]`);
+
+    before(async () => {
+      await runCommand('iRemote: Focus on Remote Host View');
+      rh = await frameWith('#app .toolbar');
+      const site = rh.locator(`.row[data-path="${serverRoot}/site"]`);
+      await site.waitFor();
+      if ((await site.getAttribute('aria-expanded')) !== 'true') await site.locator('.twist').click();
+      await row('index.php').waitFor();
+    });
+
+    it('F2 renames inline and refuses a name that exists', async () => {
+      await row('robots.txt').click();
+      await win.keyboard.press('F2');
+      const input = rh.locator('.inline-edit');
+      await input.waitFor();
+      await input.fill('index.php');
+      await win.keyboard.press('Enter');
+      await rh.locator('.edit-error', { hasText: 'already exists' }).waitFor();
+      await rh.locator('.inline-edit').fill('robots-renamed.txt');
+      await win.keyboard.press('Enter');
+      await eventually(() => existsSync(join(serverRoot, 'site', 'robots-renamed.txt')), 'the file is renamed on disk');
+      await row('robots-renamed.txt').waitFor();
+    });
+
+    it('New ▸ Directory from the context menu (keyboard) creates the folder inline', async () => {
+      await rh.locator(`.row[data-path="${serverRoot}/site"]`).click({ button: 'right' });
+      await rh.locator('.menu .mi', { hasText: 'New' }).first().waitFor();
+      await win.keyboard.press('ArrowRight');
+      await win.keyboard.press('ArrowDown');
+      await win.keyboard.press('Enter');
+      await rh.locator('.inline-edit').waitFor();
+      await win.keyboard.type('created-dir');
+      await win.keyboard.press('Enter');
+      await eventually(() => existsSync(join(serverRoot, 'site', 'created-dir')), 'the folder exists on disk');
+      await row('created-dir').waitFor();
+    });
+
+    it('double-click opens a file in the editor', async () => {
+      await row('about.php').dblclick();
+      await win.locator('.tab.active', { hasText: 'about.php' }).waitFor();
+    });
+
+    it('dragging a file onto a folder moves it', async () => {
+      await row('robots-renamed.txt').dragTo(row('assets'));
+      await eventually(() => existsSync(join(serverRoot, 'site', 'assets', 'robots-renamed.txt')), 'the file is moved on disk');
+    });
+
+    it(`${mod}+C in the tree enables Paste in the menu`, async () => {
+      await row('index.php').click();
+      await win.waitForTimeout(200);
+      await win.keyboard.press(`${mod}+C`);
+      await win.waitForTimeout(400);
+      await row('assets').click({ button: 'right' });
+      const paste = rh.locator('.menu .mi', { hasText: 'Paste' });
+      await paste.waitFor();
+      assert.equal(await paste.getAttribute('aria-disabled'), null, 'Paste is enabled');
+      await win.keyboard.press('Escape');
+    });
+
+    it('Delete asks for confirmation and removes the entry', async () => {
+      await row('created-dir').click();
+      await win.waitForTimeout(200);
+      await win.keyboard.press(isMac ? 'Meta+Backspace' : 'Delete');
+      await answerDialog('Delete');
+      await eventually(() => !existsSync(join(serverRoot, 'site', 'created-dir')), 'the folder is deleted');
+    });
+
+    it('Change Permissions applies the mode', { skip: process.platform === 'win32' && 'no POSIX modes' }, async () => {
+      chmodSync(join(serverRoot, 'site', 'index.php'), 0o644);
+      await row('index.php').click({ button: 'right' });
+      await rh.locator('.menu .mi', { hasText: 'Change Permissions' }).click();
+      const dialog = await frameWith('#app .dialog .grid');
+      await dialog.locator('.cell[aria-label="Group write"]').click();
+      assert.match(String(await dialog.locator('.symbolic').textContent()), /rw-rw-r--/);
+      await dialog.locator('.actions .button.primary').click();
+      await eventually(() => (statSync(join(serverRoot, 'site', 'index.php')).mode & 0o777) === 0o664, 'mode 664 on disk');
+    });
+  });
+
+  describe('Deployment settings', () => {
+    let st: Frame;
+
+    before(async () => {
+      await runCommand('iRemote: Deployment Settings');
+      st = await frameWith('#app .dialog .server-list');
+    });
+
+    it('right-click opens the menu without changing the selected server', async () => {
+      await st.locator('.add-server').click();
+      await win.keyboard.type('Shared UI');
+      await win.keyboard.press('Enter');
+      const shared = st.locator('.server', { hasText: 'Shared UI' });
+      await shared.waitFor();
+      const local = st.locator('.server', { hasText: 'UI Local' });
+      await local.click();
+      await shared.click({ button: 'right' });
+      await st.locator('.popup-menu').waitFor();
+      assert.equal(await local.getAttribute('aria-selected'), 'true', 'UI Local stays selected');
+      assert.match(String(await shared.getAttribute('class')), /menu-target/);
+      await win.keyboard.press('Escape');
+    });
+
+    it('a new server is shared with all projects and saved with Apply', async () => {
+      await st.locator('.server', { hasText: 'Shared UI' }).click();
+      await st.locator('#host').fill('shared.example.com');
+      await st.locator('.footer button', { hasText: 'Apply' }).click();
+      const file = join(userData, 'User', 'globalStorage', 'itemcoder.iremote', 'servers.json');
+      await eventually(() => existsSync(file) && readFileSync(file, 'utf8').includes('shared.example.com'), 'the shared server is saved');
+      const project = readFileSync(join(workspace, '.vscode', 'iremote.json'), 'utf8');
+      assert.ok(!project.includes('shared.example.com'), 'not stored in the project file');
+    });
+  });
+});

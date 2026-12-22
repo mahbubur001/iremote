@@ -2,7 +2,7 @@ import * as esbuild from 'esbuild';
 import { readdirSync } from 'node:fs';
 import { join } from 'node:path';
 
-const entries = ['unit', 'integration', 'e2e', 'e2e-local'].flatMap((dir) => {
+const entries = ['unit', 'integration', 'e2e', 'e2e-local', 'ui'].flatMap((dir) => {
   try {
     return readdirSync(join('test', dir))
       .filter((f) => f.endsWith('.test.ts'))
@@ -21,7 +21,7 @@ await esbuild.build({
   format: 'cjs',
   target: 'node20',
   sourcemap: 'inline',
-  external: ['vscode', 'cpu-features', './crypto/build/Release/sshcrypto.node', 'mocha'],
+  external: ['vscode', 'cpu-features', './crypto/build/Release/sshcrypto.node', 'mocha', 'playwright-core', '@vscode/test-electron'],
   mainFields: ['module', 'main'],
   conditions: ['node', 'import', 'require', 'default'],
   logLevel: 'warning',

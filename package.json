@@ -901,6 +901,7 @@
     "test:servers:down": "docker compose -f test/docker-compose.yml down -v",
     "test:e2e": "node scripts/build.mjs && node scripts/build-tests.mjs && vscode-test",
     "test:e2e:local": "node scripts/build.mjs && node scripts/build-tests.mjs && vscode-test --label local",
+    "test:ui": "node scripts/build.mjs && node scripts/build-tests.mjs && node --test --test-concurrency=1 \"out-test/ui/**/*.test.js\"",
     "test": "npm run typecheck && npm run test:unit",
     "package": "vsce package --no-dependencies"
   },
@@ -916,6 +917,7 @@
     "@vscode/vsce": "^4.1.1",
     "esbuild": "^0.28.2",
     "eslint": "^10.16.0",
+    "playwright-core": "^1.66.1",
     "typescript": "~6.0",
     "typescript-eslint": "^8.74.0"
   },
