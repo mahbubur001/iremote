@@ -46,17 +46,30 @@ describe('webviews in VS Code', { timeout: 240_000 }, () => {
   let win: Page;
 
   const frameWith = (selector: string): Promise<Frame> =>
-    eventually(async () => {
-      for (const f of win.frames()) if (await f.$(selector).catch(() => null)) return f;
-      return undefined;
-    }, `a webview with ${selector}`) as Promise<Frame>;
+    eventually(
+      async () => {
+        for (const f of win.frames()) if (await f.$(selector).catch(() => null)) return f;
+        return undefined;
+      },
+      `a webview with ${selector}`,
+      30_000,
+    ) as Promise<Frame>;
 
-  const runCommand = async (title: string) => {
-    await win.keyboard.press('F1');
-    await win.locator('.quick-input-widget input').waitFor();
-    await win.keyboard.type(title);
-    await win.waitForTimeout(300);
-    await win.keyboard.press('Enter');
+  /**
+   * Views and actions are opened through their real controls: command palette fuzzy matching can pick another
+   * command first (on a fresh profile in CI it did).
+   */
+  const clickAction = (label: string) => win.locator(`a.action-label[aria-label^="${label}"]`).filter({ visible: true }).first().click();
+  const openRemoteHost = async () => {
+    // The activity bar toggles: clicking the icon of the open container would close the side bar.
+    const item = win.locator('.activitybar .action-item:has(a.action-label[aria-label^="Remote Host"])').first();
+    if (!String(await item.getAttribute('class')).includes('checked')) await item.locator('a').click();
+    return frameWith('#app .toolbar');
+  };
+  /** An item of the Remote Host title bar's "…" menu. */
+  const viewMenu = async (item: string) => {
+    await win.locator('.part.sidebar a.action-label[aria-label$="More Actions..."]').filter({ visible: true }).first().click();
+    await win.locator('.monaco-menu .action-label', { hasText: item }).filter({ visible: true }).first().click();
   };
 
   /** Answers a VS Code dialog (rendered in the DOM: window.dialogStyle = custom) with the given button. */
@@ -84,6 +97,9 @@ describe('webviews in VS Code', { timeout: 240_000 }, () => {
       'git.enabled': false,
       'chat.disableAIFeatures': true,
       'workbench.secondarySideBar.defaultVisibility': 'hidden',
+      'workbench.view.alwaysShowHeaderActions': true,
+      // Menus drawn by VS Code (not native macOS menus), so the tests can click them.
+      'window.menuStyle': 'custom',
     }));
     const executablePath = await downloadAndUnzipVSCode('stable');
     app = await _electron.launch({
@@ -113,8 +129,7 @@ describe('webviews in VS Code', { timeout: 240_000 }, () => {
     const row = (name: string) => rh.locator(`.row[data-path="${serverRoot}/site/${name}"]`);
 
     before(async () => {
-      await runCommand('iRemote: Focus on Remote Host View');
-      rh = await frameWith('#app .toolbar');
+      rh = await openRemoteHost();
       const site = rh.locator(`.row[data-path="${serverRoot}/site"]`);
       await site.waitFor();
       if ((await site.getAttribute('aria-expanded')) !== 'true') await site.locator('.twist').click();
@@ -125,11 +140,11 @@ describe('webviews in VS Code', { timeout: 240_000 }, () => {
       await row('about.php').hover();
       await win.waitForTimeout(1300);
       assert.equal(await rh.locator('.tip').count(), 0, 'no card by default');
-      await runCommand('iRemote: Show Details on Hover');
+      await viewMenu('Show Details on Hover');
       await win.waitForTimeout(400);
       await row('index.php').hover();
       await rh.locator('.tip', { hasText: 'index.php' }).waitFor({ timeout: 5000 });
-      await runCommand('iRemote: ✓ Show Details on Hover');
+      await viewMenu('✓ Show Details on Hover');
       await win.waitForTimeout(300);
     });
 
@@ -206,7 +221,7 @@ describe('webviews in VS Code', { timeout: 240_000 }, () => {
     let st: Frame;
 
     before(async () => {
-      await runCommand('iRemote: Deployment Settings');
+      await clickAction('Deployment Settings');
       st = await frameWith('#app .dialog .server-list');
     });
 
