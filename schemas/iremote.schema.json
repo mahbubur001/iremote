@@ -82,6 +82,7 @@
         "folderPermissions": { "type": "string", "pattern": "^([0-7]{3,4})?$" },
         "excludeNames": { "type": "array", "items": { "type": "string" } },
         "confirmRemoteDelete": { "type": "boolean" },
+        "keepMergeBase": { "type": "boolean", "description": "Keep a base copy of each transferred file for Merge and Upload (three-way merge)." },
         "confirmUpload": { "type": "boolean", "description": "Confirm uploading files: ask before manual uploads." },
         "overwriteUpToDate": { "type": "boolean" },
         "confirmLocalOverwrite": { "type": "boolean", "description": "Ask before a download replaces local changes." },

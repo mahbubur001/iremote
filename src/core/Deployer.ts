@@ -40,6 +40,8 @@ export interface DeployHooks {
    * first when `confirm`. Resolves with the paths actually removed. Without it local items are never deleted.
    */
   trashLocal?(paths: string[], confirm: boolean): Promise<string[]>;
+  /** Keeps the transferred content as the merge base of `remotePath` (option "Keep base copies for merging"). */
+  keepMergeBase?(serverId: string, remotePath: string, localPath: string): Promise<void>;
 }
 
 export interface TransferResult {
@@ -108,7 +110,8 @@ export class Deployer {
     return true;
   }
 
-  private markOwnWrite(localPath: string): void {
+  /** Local writes made by iRemote itself (downloads, merges): automatic upload ignores them for a few seconds. */
+  markOwnWrite(localPath: string): void {
     const now = Date.now();
     for (const [p, until] of this.ownWrites) if (until < now) this.ownWrites.delete(p);
     this.ownWrites.set(normalize(localPath), now + 5000);
@@ -227,6 +230,7 @@ export class Deployer {
       localSize: local.size,
       sha1: sha1 ?? (await sha1File(localPath)),
     });
+    if (t.options.keepMergeBase) await this.hooks.keepMergeBase?.(t.server.id, remotePath, localPath).catch((e) => this.hooks.log(`Keeping the merge base of ${remotePath} failed: ${e}`));
   }
 
   /** Uploads through a temporary file where possible (see writeReplacing); leftovers are removed over a new connection. */

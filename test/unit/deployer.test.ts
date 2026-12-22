@@ -13,6 +13,7 @@ import { StateCache } from '../../src/core/StateCache';
 import { SyncEngine } from '../../src/core/SyncEngine';
 import { Deployer, type ConflictInfo, type DeployHooks, type DeploymentTarget } from '../../src/core/Deployer';
 import { PathMapper } from '../../src/core/PathMapper';
+import { MergeBaseStore } from '../../src/core/MergeBaseStore';
 import { defaultOptions, type ServerConfig } from '../../src/config/schema';
 
 const slash = (p: string) => p.replace(/\\/g, '/');
@@ -389,4 +390,33 @@ test('"Use rsync" transfers folders with rsync, keeps excludes and records state
   assert.equal(readFileSync(join(project, 'site/a.php'), 'utf8'), 'changed on the server');
   assert.deepEqual(trashed.map((p) => p.slice(project.length + 1)), ['site/local-only.php']);
   assert.ok(deployer.isOwnLocalWrite(join(project, 'site/a.php')), 'auto-upload must not echo rsync downloads');
+});
+
+test('"Keep base copies for merging" stores the transferred content per server and path', async () => {
+  const { base, project, remote, target, write, rp } = await setup();
+  const bases = new MergeBaseStore(join(base, 'merge-base'));
+  const pool = new ConnectionPool(() => new LocalClient(), { maxConnections: 2, idleCloseMs: 60_000 });
+  const cache = new StateCache(join(base, 'state2.json'));
+  const deployer = new Deployer(new TransferQueue(() => pool, () => 2), cache, {
+    onConflict: async () => 'overwrite',
+    log: () => undefined,
+    keepMergeBase: (id, path, local) => bases.keep(id, path, local),
+  }, () => pool);
+
+  write(project, 'a.php', 'v1');
+  await deployer.upload(target, [join(project, 'a.php')], false);
+  assert.equal(await bases.get(target.server.id, rp('a.php')), undefined, 'off by default');
+
+  target.options = { ...target.options, keepMergeBase: true };
+  write(project, 'a.php', 'version 2'); // another size: same-size edits within a millisecond look up to date
+  await deployer.upload(target, [join(project, 'a.php')], false);
+  assert.equal(String(await bases.get(target.server.id, rp('a.php'))), 'version 2');
+
+  write(remote, 'b.php', 'from the server');
+  await deployer.download(target, [rp('b.php')]);
+  assert.equal(String(await bases.get(target.server.id, rp('b.php'))), 'from the server');
+  assert.equal(await bases.get('another-server', rp('b.php')), undefined);
+
+  await bases.clear();
+  assert.equal(await bases.get(target.server.id, rp('a.php')), undefined);
 });

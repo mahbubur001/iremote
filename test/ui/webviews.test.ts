@@ -107,9 +107,11 @@ describe('webviews in VS Code', { timeout: 240_000 }, () => {
     write(join(workspace, 'hello.php'), '<?php echo 1;');
     write(join(workspace, 'notes.txt'), 'notes');
     write(join(workspace, 'confirm.txt'), 'confirm me');
+    write(join(workspace, 'merge.php'), 'line 1\nline 2\nline 3\n');
     write(join(workspace, '.vscode', 'iremote.json'), JSON.stringify({
       version: 1,
       defaultServer: 'local',
+      options: { keepMergeBase: true },
       servers: [{ id: 'local', name: 'UI Local', type: 'local', host: '', rootPath: serverRoot, mappings: [{ local: '', remote: '/site', web: '/' }] }],
     }));
     write(join(userData, 'User', 'settings.json'), JSON.stringify({
@@ -176,9 +178,13 @@ describe('webviews in VS Code', { timeout: 240_000 }, () => {
       await win.waitForTimeout(1300);
       assert.equal(await rh.locator('.tip').count(), 0, 'no card by default');
       await viewMenu('Show Details on Hover');
-      await win.waitForTimeout(400);
-      await row('index.php').hover();
-      await rh.locator('.tip', { hasText: 'index.php' }).waitFor({ timeout: 5000 });
+      // The option reaches the view asynchronously: hover again until the card shows.
+      await eventually(async () => {
+        await row('about.php').hover();
+        await row('index.php').hover();
+        await win.waitForTimeout(1000);
+        return (await rh.locator('.tip', { hasText: 'index.php' }).count()) > 0;
+      }, 'the details card on hover');
       await viewMenu('✓ Show Details on Hover');
       await win.waitForTimeout(300);
     });
@@ -331,6 +337,30 @@ describe('webviews in VS Code', { timeout: 240_000 }, () => {
       await eventually(() => existsSync(remote('hello.php')) && existsSync(remote('notes.txt')), 'both open files are uploaded');
       assert.equal(readFileSync(remote('notes.txt'), 'utf8'), 'notes unsaved', 'the unsaved editor was saved first');
     });
+
+    it('Merge and Upload: a three-way merge with the newer server copy, then the result is uploaded', async () => {
+      const quickUpload = async () => {
+        await win.keyboard.press(isMac ? 'Meta+Alt+Shift+D' : 'Control+Alt+Shift+D');
+        await win.locator('.quick-input-widget .monaco-list-row', { hasText: 'Upload to Default Server' }).waitFor();
+        await win.keyboard.type('1');
+      };
+      const onServer = join(serverRoot, 'site', 'merge.php');
+      await openFile('merge.php');
+      await quickUpload();
+      await eventually(() => existsSync(onServer), 'first upload (keeps the base copy)');
+      writeFileSync(onServer, 'line 1 (server)\nline 2\nline 3\n');
+      writeFileSync(join(workspace, 'merge.php'), 'line 1\nline 2\nline 3 (local)\n');
+      await win.waitForTimeout(500);
+      await quickUpload();
+      await answerDialog('Merge and Upload…');
+      await win.locator('.merge-editor').first().waitFor({ timeout: 20_000 });
+      await win.waitForTimeout(1500);
+      assert.match(String(await win.locator('.merge-editor').first().textContent()), /0 Conflicts Remaining/);
+      await shot('merge-editor');
+      await win.locator('.notification-toast .monaco-button', { hasText: 'Save and Upload' }).first().click();
+      await eventually(() => readFileSync(onServer, 'utf8') === 'line 1 (server)\nline 2\nline 3 (local)\n', `merged result uploaded (${readFileSync(onServer, 'utf8')})`, 20_000);
+      assert.equal(readFileSync(join(workspace, 'merge.php'), 'utf8'), 'line 1 (server)\nline 2\nline 3 (local)\n');
+    });
   });
 
   describe('Source Control', () => {
@@ -341,7 +371,9 @@ describe('webviews in VS Code', { timeout: 240_000 }, () => {
       const file = join(workspace, '.vscode', 'iremote.json');
       const cfg = JSON.parse(readFileSync(file, 'utf8'));
       writeFileSync(file, JSON.stringify({ ...cfg, options: { ...cfg.options, uploadAfterCommit: 'defaultServer' } }));
-      await win.locator('.activitybar .action-item a.action-label[aria-label^="Source Control"]').first().click();
+      // Its activity bar icon is covered by badges (pending changes, progress): open it with its shortcut.
+      await win.keyboard.press('Control+Shift+G');
+      await win.locator('.scm-view').first().waitFor();
     });
 
     it('Deployment ▸ Upload to Default Server on a changed file', async () => {

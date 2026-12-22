@@ -54,6 +54,7 @@ export interface UiOptions {
   excludeNames: string[];
   confirmRemoteDelete: boolean;
   confirmUpload: boolean;
+  keepMergeBase: boolean;
   overwriteUpToDate: boolean;
   confirmLocalOverwrite: boolean;
   deleteMissingTargets: boolean;

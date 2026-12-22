@@ -155,6 +155,7 @@ local OPTION_FIELDS = {
   { key = "uploadAfterCommit", label = "Upload committed files (VS Code)", kind = "enum", options = { "never", "ask", "defaultServer" }, labels = { never = "Never", ask = "Ask after each commit", defaultServer = "Always" } },
   { key = "deleteRemoteOnLocalDelete", label = "Delete remote files when local are deleted", kind = "bool" },
   { key = "warnOnNewerRemote", label = "Warn when uploading over newer file", kind = "enum", options = { "none", "timestampAndSize", "content" }, labels = { none = "No", timestampAndSize = "Compare timestamp & size", content = "Compare content" } },
+  { key = "keepMergeBase", label = "Keep base copies for merging (VS Code)", kind = "bool" },
   { key = "createEmptyDirectories", label = "Create empty directories", kind = "bool" },
   { key = "preserveTimestamps", label = "Preserve files timestamps", kind = "bool" },
   { key = "filePermissions", label = "File permissions (octal, empty = default)", kind = "text" },

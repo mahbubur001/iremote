@@ -52,6 +52,7 @@ export const normalizeOptions = (v: unknown, errors: string[]): DeploymentOption
     createEmptyDirectories: bool(v.createEmptyDirectories, d.createEmptyDirectories),
     preserveTimestamps: bool(v.preserveTimestamps, d.preserveTimestamps),
     warnOnNewerRemote: oneOf(v.warnOnNewerRemote, OVERWRITE, d.warnOnNewerRemote),
+    keepMergeBase: bool(v.keepMergeBase, d.keepMergeBase),
     filePermissions: isValidPermission(filePermissions) ? filePermissions : '',
     folderPermissions: isValidPermission(folderPermissions) ? folderPermissions : '',
     excludeNames: Array.isArray(v.excludeNames) ? strList(v.excludeNames) : d.excludeNames,

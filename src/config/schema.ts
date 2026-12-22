@@ -85,6 +85,8 @@ export interface DeploymentOptions {
   preserveTimestamps: boolean;
   /** PhpStorm: "Warn when uploading over newer file". */
   warnOnNewerRemote: OverwriteCheck;
+  /** Keep the content of each transferred file as the base revision for "Merge and Upload" (three-way merge). */
+  keepMergeBase: boolean;
   /** PhpStorm: "Override default permissions on files" (octal string, empty = server default). */
   filePermissions: string;
   /** PhpStorm: "Override default permissions on folders". */
@@ -148,6 +150,7 @@ export const defaultOptions = (): DeploymentOptions => ({
   createEmptyDirectories: false,
   preserveTimestamps: true,
   warnOnNewerRemote: 'timestampAndSize',
+  keepMergeBase: false,
   filePermissions: '',
   folderPermissions: '',
   excludeNames: [...DEFAULT_EXCLUDE_NAMES],

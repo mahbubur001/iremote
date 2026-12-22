@@ -1720,6 +1720,12 @@ const renderOptions = (o: UiOptions): Node[] => {
         ),
         { id: 'warn-newer' },
       ),
+      toggle(
+        'Keep base copies for merging',
+        o.keepMergeBase,
+        (v) => ((o.keepMergeBase = v), markDirty()),
+        'Merge and Upload then merges three ways (your file, the server’s and the version both had). Turning it off deletes the copies.',
+      ),
     ),
     card(
       'Transfers',

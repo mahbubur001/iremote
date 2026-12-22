@@ -7,6 +7,8 @@ import { TransferQueue } from './core/TransferQueue';
 import { StateCache } from './core/StateCache';
 import { Deployer, type ConflictDecision, type ConflictInfo } from './core/Deployer';
 import { SyncEngine } from './core/SyncEngine';
+import { MergeBaseStore } from './core/MergeBaseStore';
+import { mergeBeforeUpload } from './features/MergeOnUpload';
 import { RemoteFileSystemProvider } from './fs/RemoteFileSystemProvider';
 import { remoteUri } from './fs/uri';
 import { RemoteHostTree } from './views/RemoteHostTree';
@@ -28,7 +30,7 @@ import type { Services } from './services';
 let cache: StateCache | undefined;
 
 /** Conflict prompts are shown one at a time even when several uploads run in parallel. */
-const createConflictPrompt = (queue: TransferQueue) => {
+const createConflictPrompt = (queue: TransferQueue, merge: (info: ConflictInfo) => Promise<boolean | undefined>) => {
   let chain: Promise<unknown> = Promise.resolve();
   const ask = async (info: ConflictInfo): Promise<ConflictDecision> => {
     const name = basename(info.localPath);
@@ -40,10 +42,16 @@ const createConflictPrompt = (queue: TransferQueue) => {
           modal: true,
           detail: `${info.reason}\n\nRemote: ${info.remotePath}\nModified: ${info.remote.mtime ? new Date(info.remote.mtime).toLocaleString() : 'unknown'}, ${info.remote.size} bytes\n\n${upload ? 'Uploading will overwrite the remote version.' : 'Downloading will overwrite your local version.'}`,
         },
+        ...(upload ? ['Merge and Upload…'] : []),
         'Overwrite',
         'Compare',
         'Skip',
       );
+      if (choice === 'Merge and Upload…') {
+        const merged = await merge(info);
+        if (merged === undefined) continue;
+        return merged ? 'overwrite' : 'skip';
+      }
       if (choice === 'Compare') {
         await vscode.commands.executeCommand(
           'vscode.diff',
@@ -130,7 +138,28 @@ export async function activate(context: vscode.ExtensionContext): Promise<TestAp
   cache = new StateCache(vscode.Uri.joinPath(context.storageUri ?? context.globalStorageUri, 'sync-state.json').fsPath);
   await Promise.all([config.initialize(), cache.load()]);
 
-  const deployer = new Deployer(queue, cache, { onConflict: createConflictPrompt(queue), log: (m) => log.info(m), trashLocal }, (id) => servers.poolById(id));
+  const storage = context.storageUri ?? context.globalStorageUri;
+  const bases = new MergeBaseStore(vscode.Uri.joinPath(storage, 'merge-base').fsPath);
+  // The deployer exists by the time a conflict asks for a merge.
+  let deployerRef: Deployer | undefined;
+  const merge = (info: ConflictInfo) =>
+    mergeBeforeUpload(info, { servers, bases, tmpRoot: vscode.Uri.joinPath(storage, 'merge').fsPath, markOwnWrite: (p) => deployerRef?.markOwnWrite(p) });
+  const deployer = new Deployer(
+    queue,
+    cache,
+    {
+      onConflict: createConflictPrompt(queue, merge),
+      log: (m) => log.info(m),
+      trashLocal,
+      keepMergeBase: (serverId, remotePath, localPath) => bases.keep(serverId, remotePath, localPath),
+    },
+    (id) => servers.poolById(id),
+  );
+  deployerRef = deployer;
+  // Turning "Keep base copies for merging" off deletes the stored base revisions (as PhpStorm does).
+  const clearBases = () => {
+    if (!config.projects.some((p) => p.config.options.keepMergeBase)) void bases.clear();
+  };
   const sync = new SyncEngine(deployer, cache);
   const fsProvider = new RemoteFileSystemProvider(servers, config);
   RemoteFileSystemProvider.register(context, fsProvider);
@@ -154,6 +183,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<TestAp
     ...registerRemoteEditCommands(services),
     ...registerSshCommands(services).disposables,
     config.onDidChange(() => reportProblems(config)),
+    config.onDidChange(clearBases),
   );
   reportProblems(config);
 
