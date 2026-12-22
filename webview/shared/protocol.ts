@@ -190,6 +190,8 @@ export interface RhRow {
   path: string;
   isDir: boolean;
   isLink: boolean;
+  /** Symlinks: the target path stored in the link, when the server reports it. */
+  linkTarget?: string;
   size: string;
   date: string;
   /** "drwxr-xr-x" style, empty when the server reports no mode. */
@@ -200,6 +202,8 @@ export interface RhRow {
   excludedListed: boolean;
   /** Project folder this path is a mapping root of. */
   mappingRoot?: string;
+  /** That folder relative to the workspace (with the workspace folder name in a multi-root workspace). */
+  mappingLocal?: string;
   localPath?: string;
   web: boolean;
   chmod: boolean;
@@ -215,7 +219,7 @@ export interface RhState {
   type: 'state';
   servers: RhServer[];
   current?: string;
-  details: { size: boolean; date: boolean; permissions: boolean; tooltips: boolean };
+  details: { size: boolean; date: boolean; permissions: boolean; tooltips: boolean; symlinks: boolean; mappings: boolean };
   /** Root of the current server: its own menu flags (Sync with Local, SSH, web). */
   root?: { path: string; mapped: boolean; web: boolean; ssh: boolean };
   clipboard: boolean;

@@ -78,6 +78,7 @@ const infoToStat = (info: FileInfo): RemoteStat => {
     size: info.size,
     mtime: info.modifiedAt ? info.modifiedAt.getTime() : 0,
     mode: perms ? (perms.user << 6) | (perms.group << 3) | perms.world : undefined,
+    linkTarget: info.type === FileType.SymbolicLink && info.link ? info.link : undefined,
   };
 };
 

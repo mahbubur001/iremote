@@ -15,6 +15,8 @@ interface Version {
 }
 
 const STAT_TTL_MS = 3000;
+/** Larger files are not kept for "Compare with / Revert to Last Uploaded Version". */
+const MAX_KEPT_BYTES = 8 * 1024 * 1024;
 
 /**
  * Exposes deployment servers as a VS Code file system (iremote://<serverId>/<path>), so remote files open in the
@@ -27,11 +29,17 @@ export class RemoteFileSystemProvider implements vscode.FileSystemProvider, vsco
   private readonly statCache = new Map<string, { stat: RemoteStat | undefined; at: number }>();
   /** Remote version last read into (or written from) an editor; used to detect concurrent server-side edits. */
   private readonly versions = new Map<string, Version>();
+  /** Content of that version (what the server had when it was opened or last saved), for Compare / Revert. */
+  private readonly lastContent = new Map<string, { data: Uint8Array; at: number }>();
+
+  private readonly closeListener: vscode.Disposable;
 
   constructor(
     private readonly servers: ServerManager,
     private readonly config: ConfigStore,
-  ) {}
+  ) {
+    this.closeListener = vscode.workspace.onDidCloseTextDocument((d) => d.uri.scheme === SCHEME && this.lastContent.delete(d.uri.toString()));
+  }
 
   private pool(uri: vscode.Uri) {
     const { serverId } = parseRemoteUri(uri);
@@ -117,8 +125,19 @@ export class RemoteFileSystemProvider implements vscode.FileSystemProvider, vsco
       return { data: await c.readFile(path), st };
     });
     this.versions.set(uri.toString(), { mtime: st.mtime, size: st.size, sha1: sha1Buffer(data) });
+    this.keep(uri, data);
     this.statCache.set(uri.toString(), { stat: st, at: Date.now() });
     return data;
+  }
+
+  private keep(uri: vscode.Uri, data: Uint8Array): void {
+    if (data.byteLength <= MAX_KEPT_BYTES) this.lastContent.set(uri.toString(), { data: new Uint8Array(data), at: Date.now() });
+    else this.lastContent.delete(uri.toString());
+  }
+
+  /** The content last read from or written to the server for `uri` ("last uploaded version"), and when. */
+  lastUploaded(uri: vscode.Uri): { data: Uint8Array; at: number } | undefined {
+    return this.lastContent.get(uri.toString());
   }
 
   /** The remote version last loaded into an editor, if any. */
@@ -168,6 +187,7 @@ export class RemoteFileSystemProvider implements vscode.FileSystemProvider, vsco
       return c.stat(path);
     });
     if (st) this.versions.set(uri.toString(), { mtime: st.mtime, size: st.size, sha1: sha1Buffer(Buffer.from(content)) });
+    this.keep(uri, content);
     this.invalidate(uri);
     this.emitter.fire([{ type: existing ? vscode.FileChangeType.Changed : vscode.FileChangeType.Created, uri }]);
   }
@@ -189,6 +209,7 @@ export class RemoteFileSystemProvider implements vscode.FileSystemProvider, vsco
     await this.run(uri, (c) => (st.type === 'dir' ? c.deleteDir(path, options.recursive) : c.deleteFile(path)));
     this.invalidate(uri);
     this.versions.delete(uri.toString());
+    this.lastContent.delete(uri.toString());
     this.emitter.fire([{ type: vscode.FileChangeType.Deleted, uri }]);
   }
 
@@ -205,6 +226,7 @@ export class RemoteFileSystemProvider implements vscode.FileSystemProvider, vsco
     this.invalidate(oldUri);
     this.invalidate(newUri);
     this.versions.delete(oldUri.toString());
+    this.lastContent.delete(oldUri.toString());
     this.emitter.fire([
       { type: vscode.FileChangeType.Deleted, uri: oldUri },
       { type: vscode.FileChangeType.Created, uri: newUri },
@@ -230,6 +252,7 @@ export class RemoteFileSystemProvider implements vscode.FileSystemProvider, vsco
   }
 
   dispose(): void {
+    this.closeListener.dispose();
     this.emitter.dispose();
   }
 }

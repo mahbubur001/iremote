@@ -28,6 +28,8 @@ const DETAIL_CONTEXT: Record<keyof DetailOptions, string> = {
   date: 'iremote.remoteHost.showDate',
   permissions: 'iremote.remoteHost.showPermissions',
   tooltips: 'iremote.remoteHost.showTooltips',
+  symlinks: 'iremote.remoteHost.highlightSymlinks',
+  mappings: 'iremote.remoteHost.highlightMappings',
 };
 /** Commands the view may run directly (toolbar, empty and error states). */
 const VIEW_COMMANDS = new Set(['iremote.openSettings', 'iremote.remote.refresh', 'iremote.ssh.startSession', 'iremote.showLog']);
@@ -152,6 +154,8 @@ export class RemoteHostTree implements vscode.WebviewViewProvider, vscode.Dispos
       date: stored?.date ?? legacy.get('showDate', false),
       permissions: stored?.permissions ?? legacy.get('showPermissions', false),
       tooltips: stored?.tooltips ?? false,
+      symlinks: stored?.symlinks ?? true,
+      mappings: stored?.mappings ?? true,
     };
   }
 
@@ -189,12 +193,14 @@ export class RemoteHostTree implements vscode.WebviewViewProvider, vscode.Dispos
       path,
       isDir: dir,
       isLink: stat.type === 'symlink',
+      linkTarget: stat.linkTarget,
       size: dir ? '' : formatSize(stat.size),
       date: formatDate(stat.mtime),
       permissions: perms ? `${dir ? 'd' : stat.type === 'symlink' ? 'l' : '-'}${perms}` : '',
       state: excluded ? 'excluded' : local ? 'mapped' : 'unmapped',
       excludedListed: server.excludedRemote.some((e) => (e.replace(/\/+$/, '') || '/') === path),
       mappingRoot: rootIndex >= 0 ? basename(target.mapper.localRoots[rootIndex]) || server.project.folder.name : undefined,
+      mappingLocal: rootIndex >= 0 ? vscode.workspace.asRelativePath(target.mapper.localRoots[rootIndex], true) : undefined,
       localPath: local && !excluded ? vscode.workspace.asRelativePath(local, true) : undefined,
       web: !!target.mapper.webUrlForRemote(path),
       chmod: server.type !== 'webdav',

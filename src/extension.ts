@@ -18,6 +18,7 @@ import { RemoteChangeMonitor } from './features/RemoteChangeMonitor';
 import { GitIgnoreOffer } from './features/GitIgnoreOffer';
 import { registerDeploymentCommands } from './commands/deployment';
 import { registerRemoteCommands } from './commands/remote';
+import { registerRemoteEditCommands } from './commands/remoteEdit';
 import { registerSshCommands } from './commands/ssh';
 import { RemoteError } from './protocol/types';
 import { log, type LogLevel } from './util/log';
@@ -148,6 +149,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<TestAp
     new GitIgnoreOffer(config, context.workspaceState),
     ...registerDeploymentCommands(services),
     ...registerRemoteCommands(services),
+    ...registerRemoteEditCommands(services),
     ...registerSshCommands(services).disposables,
     config.onDidChange(() => reportProblems(config)),
   );

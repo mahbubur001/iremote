@@ -5,7 +5,7 @@
  */
 import { after, before, describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, statSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { _electron, type ElectronApplication, type Frame, type Page } from 'playwright-core';
@@ -72,6 +72,24 @@ describe('webviews in VS Code', { timeout: 240_000 }, () => {
     await win.locator('.monaco-menu .action-label', { hasText: item }).filter({ visible: true }).first().click();
   };
 
+  /** UI_SHOTS=<dir> saves screenshots of the new UI for review. */
+  const shot = async (name: string) => {
+    if (process.env.UI_SHOTS) await win.screenshot({ path: join(process.env.UI_SHOTS, `${name}.png`) });
+  };
+  const clipboard = () => app.evaluate(({ clipboard: c }) => c.readText());
+  /** Clicks an editor title action of the active editor (its icon, or the "…" overflow menu). */
+  const editorAction = async (label: string) => {
+    const inline = win.locator(`.editor-group-container.active .editor-actions a.action-label[aria-label^="${label}"]`).filter({ visible: true });
+    if (await inline.count()) return inline.first().click();
+    await win.locator('.editor-group-container.active .editor-actions a.action-label[aria-label="More Actions..."]').click();
+    await win.locator('.monaco-menu .action-label', { hasText: label }).filter({ visible: true }).first().click();
+  };
+  const typeInEditor = async (text: string) => {
+    await win.locator('.editor-group-container.active .monaco-editor .view-lines').first().click();
+    await win.keyboard.press(`${mod}+End`);
+    await win.keyboard.type(text);
+  };
+
   /** Answers a VS Code dialog (rendered in the DOM: window.dialogStyle = custom) with the given button. */
   const answerDialog = async (button: string) => {
     const box = win.locator('.monaco-dialog-box');
@@ -84,6 +102,7 @@ describe('webviews in VS Code', { timeout: 240_000 }, () => {
     write(join(serverRoot, 'site', 'robots.txt'), 'User-agent: *');
     write(join(serverRoot, 'site', 'about.php'), '<?php // about');
     mkdirSync(join(serverRoot, 'site', 'assets'), { recursive: true });
+    if (process.platform !== 'win32') symlinkSync('assets', join(serverRoot, 'site', 'current'));
     write(join(workspace, '.vscode', 'iremote.json'), JSON.stringify({
       version: 1,
       defaultServer: 'local',
@@ -175,9 +194,65 @@ describe('webviews in VS Code', { timeout: 240_000 }, () => {
       await row('created-dir').waitFor();
     });
 
+    it('Highlight Mappings tints mapping roots; Highlight Symlinks shows link targets', async () => {
+      const site = rh.locator(`.row[data-path="${serverRoot}/site"]`);
+      assert.match(String(await site.getAttribute('class')), /maproot/, 'on by default');
+      await shot('highlights');
+      assert.equal(await site.locator('.maptag').textContent(), 'project');
+      if (process.platform !== 'win32') {
+        assert.match(String(await row('current').getAttribute('class')), /symlink/);
+        assert.equal(await row('current').locator('.linkto').textContent(), '→ assets');
+        await viewMenu('✓ Highlight Symlinks');
+        await eventually(async () => !/symlink/.test(String(await row('current').getAttribute('class'))), 'symlink highlight off');
+        assert.equal(await row('current').locator('.linkto').count(), 0);
+        await viewMenu('Highlight Symlinks');
+        await row('current').locator('.linkto').waitFor();
+      }
+      await viewMenu('✓ Highlight Mappings');
+      await eventually(async () => !/maproot/.test(String(await site.getAttribute('class'))), 'mapping highlight off');
+      await viewMenu('Highlight Mappings');
+      await site.locator('.maptag').waitFor();
+    });
+
+    it('Copy Paths ▸ Path from Server Root and Local Path', async () => {
+      for (const [item, expected] of [
+        ['Path from Server Root', 'site/index.php'],
+        ['Local Path', join(workspace, 'index.php')],
+      ]) {
+        await row('index.php').click({ button: 'right' });
+        await rh.locator('.menu .mi', { hasText: 'Copy Paths' }).hover();
+        await shot('copy-paths');
+        await rh.locator('.menu[data-level="1"] .mi', { hasText: item }).click();
+        await eventually(async () => (await clipboard()) === expected, `${item} copied (${await clipboard()})`);
+      }
+    });
+
     it('double-click opens a file in the editor', async () => {
       await row('about.php').dblclick();
       await win.locator('.tab.active', { hasText: 'about.php' }).waitFor();
+    });
+
+    it('a remote editor: ⇧⌥Q uploads, Compare / Revert with Last Uploaded Version', async () => {
+      const onDisk = () => readFileSync(join(serverRoot, 'site', 'about.php'), 'utf8');
+      await typeInEditor(' edited');
+      await win.locator('.statusbar-item', { hasText: 'Not uploaded to UI Local' }).waitFor();
+      await shot('remote-editor');
+      await win.keyboard.press('Shift+Alt+Q');
+      await eventually(() => onDisk() === '<?php // about edited', `uploaded (${onDisk()})`);
+      await win.locator('.statusbar-item', { hasText: 'Not uploaded' }).waitFor({ state: 'hidden' });
+
+      await typeInEditor(' twice');
+      await editorAction('Compare with Last Uploaded Version');
+      await win.locator('.tab.active', { hasText: 'last uploaded' }).waitFor();
+      await shot('compare-last-uploaded');
+      await win.keyboard.press(`${mod}+W`);
+      await win.locator('.tab.active', { hasText: 'about.php' }).waitFor();
+
+      await editorAction('Revert to Last Uploaded Version');
+      await answerDialog('Revert');
+      await eventually(async () => (await win.locator('.editor-group-container.active .view-lines').first().textContent())?.includes('edited twice') === false, 'editor reverted');
+      await editorAction('Upload Current Remote File');
+      await eventually(() => onDisk() === '<?php // about edited', 'the reverted text is on the server');
     });
 
     it('dragging a file onto a folder moves it', async () => {

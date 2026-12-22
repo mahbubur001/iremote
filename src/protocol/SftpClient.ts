@@ -239,12 +239,12 @@ export class SftpClient implements RemoteClient {
 
   private async resolveLink(path: string, st: RemoteStat): Promise<RemoteStat> {
     if (st.type !== 'symlink') return st;
-    try {
-      const target = toStat(await this.call<Stats>('stat', path, (cb) => this.s.stat(path, cb)));
-      return { ...st, targetType: target.type === 'dir' ? 'dir' : 'file', size: target.size, mtime: target.mtime };
-    } catch {
-      return st;
-    }
+    const [target, linkTarget] = await Promise.all([
+      this.call<Stats>('stat', path, (cb) => this.s.stat(path, cb)).then(toStat, () => undefined),
+      this.call<string>('readlink', path, (cb) => this.s.readlink(path, cb)).catch(() => undefined),
+    ]);
+    if (!target) return { ...st, linkTarget };
+    return { ...st, targetType: target.type === 'dir' ? 'dir' : 'file', size: target.size, mtime: target.mtime, linkTarget };
   }
 
   async list(path: string): Promise<RemoteEntry[]> {

@@ -9,6 +9,8 @@ export interface RemoteStat {
   type: EntryType;
   /** For symlinks: the type of the link target when it could be resolved. */
   targetType?: 'file' | 'dir';
+  /** For symlinks: the link's target path as stored in the link (relative or absolute), when the server reports it. */
+  linkTarget?: string;
   size: number;
   /** Modification time in ms since epoch; 0 when the server cannot report it reliably. */
   mtime: number;

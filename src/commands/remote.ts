@@ -176,13 +176,19 @@ export const registerRemoteCommands = (s: Services): vscode.Disposable[] => {
 
     // PhpStorm's Show Size / Show Date / Show Permissions view options. VS Code menus cannot show a check mark for an
     // extension command, so each option has an "on" twin (titled with ✓) that the "…" menu shows while it is enabled.
-    ...(['Size', 'Date', 'Permissions', 'Tooltips'] as const).flatMap((what) => {
-      const toggle = () => tree.toggleDetail(what === 'Size' ? 'size' : what === 'Date' ? 'date' : what === 'Permissions' ? 'permissions' : 'tooltips');
-      return [
-        vscode.commands.registerCommand(`iremote.remote.toggleShow${what}`, toggle),
-        vscode.commands.registerCommand(`iremote.remote.toggleShow${what}.on`, toggle),
-      ];
-    }),
+    ...(
+      [
+        ['toggleShowSize', 'size'],
+        ['toggleShowDate', 'date'],
+        ['toggleShowPermissions', 'permissions'],
+        ['toggleShowTooltips', 'tooltips'],
+        ['toggleHighlightSymlinks', 'symlinks'],
+        ['toggleHighlightMappings', 'mappings'],
+      ] as const
+    ).flatMap(([command, option]) => [
+      vscode.commands.registerCommand(`iremote.remote.${command}`, () => tree.toggleDetail(option)),
+      vscode.commands.registerCommand(`iremote.remote.${command}.on`, () => tree.toggleDetail(option)),
+    ]),
 
     vscode.commands.registerCommand(
       'iremote.remote.open',
@@ -431,6 +437,23 @@ export const registerRemoteCommands = (s: Services): vscode.Disposable[] => {
     vscode.commands.registerCommand('iremote.remote.copyPath', async (node?: RemoteNode, nodes?: RemoteNode[]) => {
       const items = selection(node, nodes);
       if (items.length) await vscode.env.clipboard.writeText(items.map(nodePath).join('\n'));
+    }),
+
+    // Copy Paths ▸ Path from Server Root / File Name / Local Path (PhpStorm's Copy Paths submenu).
+    vscode.commands.registerCommand('iremote.remote.copyRelativePath', async (node?: RemoteNode, nodes?: RemoteNode[]) => {
+      const items = selection(node, nodes);
+      const rel = (n: PathNode) => posix.relative(posix.normalize(n.server.rootPath || '/'), nodePath(n)) || '.';
+      if (items.length) await vscode.env.clipboard.writeText(items.map(rel).join('\n'));
+    }),
+    vscode.commands.registerCommand('iremote.remote.copyName', async (node?: RemoteNode, nodes?: RemoteNode[]) => {
+      const items = selection(node, nodes);
+      if (items.length) await vscode.env.clipboard.writeText(items.map((n) => remoteBasename(nodePath(n))).join('\n'));
+    }),
+    vscode.commands.registerCommand('iremote.remote.copyLocalPath', async (node?: RemoteNode, nodes?: RemoteNode[]) => {
+      const locals = selection(node, nodes)
+        .map((n) => config.target(n.server).mapper.toLocal(nodePath(n)))
+        .filter((p): p is string => !!p);
+      if (locals.length) await vscode.env.clipboard.writeText(locals.join('\n'));
     }),
 
     vscode.commands.registerCommand('iremote.remote.copyWebUrl', async (node?: RemoteNode) => {

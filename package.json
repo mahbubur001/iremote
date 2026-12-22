@@ -117,6 +117,30 @@
         "category": "iRemote"
       },
       {
+        "command": "iremote.uploadCurrentRemoteFile",
+        "title": "Upload Current Remote File",
+        "category": "iRemote",
+        "icon": "$(cloud-upload)"
+      },
+      {
+        "command": "iremote.refreshCurrentRemoteFile",
+        "title": "Refresh Current Remote File",
+        "category": "iRemote",
+        "icon": "$(refresh)"
+      },
+      {
+        "command": "iremote.compareWithLastUploaded",
+        "title": "Compare with Last Uploaded Version",
+        "category": "iRemote",
+        "icon": "$(diff)"
+      },
+      {
+        "command": "iremote.revertToLastUploaded",
+        "title": "Revert to Last Uploaded Version…",
+        "category": "iRemote",
+        "icon": "$(discard)"
+      },
+      {
         "command": "iremote.toggleAutoUpload",
         "title": "Toggle Automatic Upload",
         "category": "iRemote"
@@ -236,6 +260,26 @@
         "category": "iRemote"
       },
       {
+        "command": "iremote.remote.toggleHighlightSymlinks",
+        "title": "Highlight Symlinks",
+        "category": "iRemote"
+      },
+      {
+        "command": "iremote.remote.toggleHighlightSymlinks.on",
+        "title": "✓ Highlight Symlinks",
+        "category": "iRemote"
+      },
+      {
+        "command": "iremote.remote.toggleHighlightMappings",
+        "title": "Highlight Mappings",
+        "category": "iRemote"
+      },
+      {
+        "command": "iremote.remote.toggleHighlightMappings.on",
+        "title": "✓ Highlight Mappings",
+        "category": "iRemote"
+      },
+      {
         "command": "iremote.remote.open",
         "title": "Edit Remote File",
         "category": "iRemote",
@@ -303,6 +347,21 @@
       {
         "command": "iremote.remote.copyPath",
         "title": "Copy Absolute Path",
+        "category": "iRemote"
+      },
+      {
+        "command": "iremote.remote.copyRelativePath",
+        "title": "Copy Path from Server Root",
+        "category": "iRemote"
+      },
+      {
+        "command": "iremote.remote.copyName",
+        "title": "Copy File Name",
+        "category": "iRemote"
+      },
+      {
+        "command": "iremote.remote.copyLocalPath",
+        "title": "Copy Local Path",
         "category": "iRemote"
       },
       {
@@ -575,6 +634,42 @@
         {
           "command": "iremote.remote.newFolder.menu",
           "when": "false"
+        },
+        {
+          "command": "iremote.remote.toggleHighlightSymlinks.on",
+          "when": "false"
+        },
+        {
+          "command": "iremote.remote.toggleHighlightMappings.on",
+          "when": "false"
+        },
+        {
+          "command": "iremote.remote.copyRelativePath",
+          "when": "false"
+        },
+        {
+          "command": "iremote.remote.copyName",
+          "when": "false"
+        },
+        {
+          "command": "iremote.remote.copyLocalPath",
+          "when": "false"
+        },
+        {
+          "command": "iremote.uploadCurrentRemoteFile",
+          "when": "resourceScheme == iremote"
+        },
+        {
+          "command": "iremote.refreshCurrentRemoteFile",
+          "when": "resourceScheme == iremote"
+        },
+        {
+          "command": "iremote.compareWithLastUploaded",
+          "when": "resourceScheme == iremote"
+        },
+        {
+          "command": "iremote.revertToLastUploaded",
+          "when": "resourceScheme == iremote"
         }
       ],
       "explorer/context": [
@@ -589,6 +684,11 @@
           "submenu": "iremote.deployment",
           "group": "7_iremote@1",
           "when": "iremote.hasServers && resourceScheme == file"
+        },
+        {
+          "submenu": "iremote.remoteFile",
+          "group": "7_iremote@1",
+          "when": "resourceScheme == iremote"
         }
       ],
       "editor/title/context": [
@@ -596,6 +696,11 @@
           "submenu": "iremote.deployment",
           "group": "7_iremote@1",
           "when": "iremote.hasServers && resourceScheme == file"
+        },
+        {
+          "submenu": "iremote.remoteFile",
+          "group": "7_iremote@1",
+          "when": "resourceScheme == iremote"
         }
       ],
       "iremote.deployment": [
@@ -747,6 +852,26 @@
           "command": "iremote.ssh.startSession",
           "when": "view == terminal",
           "group": "navigation@9"
+        },
+        {
+          "command": "iremote.remote.toggleHighlightSymlinks",
+          "when": "view == iremote.remoteHost && !iremote.remoteHost.highlightSymlinks",
+          "group": "0_view_hl@1"
+        },
+        {
+          "command": "iremote.remote.toggleHighlightSymlinks.on",
+          "when": "view == iremote.remoteHost && iremote.remoteHost.highlightSymlinks",
+          "group": "0_view_hl@1"
+        },
+        {
+          "command": "iremote.remote.toggleHighlightMappings",
+          "when": "view == iremote.remoteHost && !iremote.remoteHost.highlightMappings",
+          "group": "0_view_hl@2"
+        },
+        {
+          "command": "iremote.remote.toggleHighlightMappings.on",
+          "when": "view == iremote.remoteHost && iremote.remoteHost.highlightMappings",
+          "group": "0_view_hl@2"
         }
       ],
       "view/item/context": [],
@@ -755,12 +880,63 @@
           "command": "iremote.ssh.startSession",
           "when": "activeEditor == terminalEditor || resourceScheme == vscode-terminal",
           "group": "navigation@-10"
+        },
+        {
+          "command": "iremote.uploadCurrentRemoteFile",
+          "when": "resourceScheme == iremote",
+          "group": "navigation@-3"
+        },
+        {
+          "command": "iremote.refreshCurrentRemoteFile",
+          "when": "resourceScheme == iremote",
+          "group": "navigation@-2"
+        },
+        {
+          "command": "iremote.compareWithLastUploaded",
+          "when": "resourceScheme == iremote",
+          "group": "navigation@-1"
+        },
+        {
+          "command": "iremote.revertToLastUploaded",
+          "when": "resourceScheme == iremote",
+          "group": "7_iremote@1"
+        },
+        {
+          "command": "iremote.remote.selectOpened",
+          "when": "resourceScheme == iremote",
+          "group": "7_iremote@2"
+        }
+      ],
+      "iremote.remoteFile": [
+        {
+          "command": "iremote.uploadCurrentRemoteFile",
+          "group": "1_transfer@1"
+        },
+        {
+          "command": "iremote.refreshCurrentRemoteFile",
+          "group": "1_transfer@2"
+        },
+        {
+          "command": "iremote.compareWithLastUploaded",
+          "group": "2_compare@1"
+        },
+        {
+          "command": "iremote.revertToLastUploaded",
+          "group": "2_compare@2"
+        },
+        {
+          "command": "iremote.remote.selectOpened",
+          "group": "3_misc@1"
         }
       ]
     },
     "submenus": [
       {
         "id": "iremote.deployment",
+        "label": "Deployment"
+      },
+      {
+        "id": "iremote.remoteFile",
         "label": "Deployment"
       }
     ],
@@ -910,6 +1086,11 @@
         "key": "ctrl+shift+c",
         "mac": "cmd+shift+c",
         "when": "iremote.remoteHost.focus"
+      },
+      {
+        "command": "iremote.uploadCurrentRemoteFile",
+        "key": "shift+alt+q",
+        "when": "resourceScheme == iremote && !terminalFocus"
       }
     ]
   },

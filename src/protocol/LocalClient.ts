@@ -69,8 +69,10 @@ export class LocalClient implements RemoteClient {
       return { type: st.isDirectory() ? 'dir' : 'file', size: st.size, mtime: st.mtimeMs, mode: st.mode & 0o7777 };
     }
     const target = await fs.stat(path).catch(() => undefined);
+    const linkTarget = await fs.readlink(path).catch(() => undefined);
     return {
       type: 'symlink',
+      linkTarget,
       targetType: target ? (target.isDirectory() ? 'dir' : 'file') : undefined,
       size: target?.size ?? 0,
       mtime: target?.mtimeMs ?? st.mtimeMs,

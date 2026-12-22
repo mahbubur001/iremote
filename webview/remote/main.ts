@@ -202,7 +202,12 @@ const rowHtml = (r: RhRow, depth: number): string => {
   const listing = listings.get(r.path);
   const leaf = r.isDir && !!listing?.rows && listing.rows.length === 0 && !(edit && edit.mode !== 'rename' && edit.path === r.path);
   const index = rowIndex.push(r.path) - 1;
-  const classes = ['row', sel.includes(r.path) ? 'sel' : '', cursor === r.path ? 'cursor' : '', r.state, dropTarget === r.path ? 'drop' : '', r.isDir ? 'dir' : 'file'].filter(Boolean).join(' ');
+  const d = st?.details;
+  const maproot = !!r.mappingRoot && !!d?.mappings;
+  const symlink = r.isLink && !!d?.symlinks;
+  const classes = ['row', sel.includes(r.path) ? 'sel' : '', cursor === r.path ? 'cursor' : '', r.state, dropTarget === r.path ? 'drop' : '', r.isDir ? 'dir' : 'file', maproot ? 'maproot' : '', symlink ? 'symlink' : '']
+    .filter(Boolean)
+    .join(' ');
   const icon = r.isDir ? (r.state === 'excluded' ? ICONS.excluded : isOpen ? ICONS.folderOpen : ICONS.folder) : fileIcon(r.name);
   let label = esc(r.name);
   if (query) {
@@ -211,11 +216,10 @@ const rowHtml = (r: RhRow, depth: number): string => {
   }
   const editing = edit?.mode === 'rename' && edit.path === r.path;
   const hints = [
-    r.mappingRoot ? `<span class="hint" title="Mapped to the project folder ${esc(r.mappingRoot)}">${ICONS.link}${esc(r.mappingRoot)}</span>` : '',
+    maproot ? `<span class="maptag" title="Mapped to ${esc(r.mappingLocal ?? r.mappingRoot!)}">${ICONS.link}${esc(r.mappingRoot!)}</span>` : '',
     r.excludedListed ? '<span class="badge excluded-badge">excluded</span>' : '',
-    r.isLink ? '<span class="hint">→ link</span>' : '',
+    symlink ? `<span class="hint linkto" title="Symbolic link">→ ${esc(r.linkTarget ?? 'link')}</span>` : '',
   ].join('');
-  const d = st?.details;
   const cols = d
     ? `${d.size ? `<span class="col c-size">${r.size}</span>` : ''}${d.date ? `<span class="col c-date">${esc(r.date)}</span>` : ''}${d.permissions ? `<span class="col c-perm">${esc(r.permissions)}</span>` : ''}`
     : '';
@@ -489,10 +493,13 @@ const menuFor = (paths: string[]): MenuItem[] => {
   }
   items.push('-');
   items.push({
-    label: 'Copy Path / Reference',
+    label: 'Copy Paths',
     icon: 'copy',
     sub: [
       { label: 'Absolute Path', cmd: 'iremote.remote.copyPath', keys: `${st?.isMac ? '⇧⌘' : 'Ctrl+Shift+'}C` },
+      { label: 'Path from Server Root', cmd: 'iremote.remote.copyRelativePath', disabled: onRoot },
+      { label: 'File Name', cmd: 'iremote.remote.copyName', disabled: onRoot },
+      { label: 'Local Path', cmd: 'iremote.remote.copyLocalPath', disabled: !mapped },
       { label: 'Web URL', cmd: 'iremote.remote.copyWebUrl', disabled: !web },
     ],
   });
@@ -504,7 +511,27 @@ const menuFor = (paths: string[]): MenuItem[] => {
   return items;
 };
 
-const showMenu = (items: MenuItem[], x: number, y: number, paths: string[], level = 0): HTMLElement => {
+/**
+ * A submenu opens to the right of its item; in a narrow view, where it would cover the item, to the left or else
+ * below it.
+ */
+const placeSub = (el: HTMLElement, from: DOMRect) => {
+  document.body.append(el);
+  const { width, height } = el.getBoundingClientRect();
+  let x = from.right + 2;
+  let y = from.top - 5;
+  if (x + width > window.innerWidth - 4) {
+    if (from.left - width - 2 >= 4) x = from.left - width - 2;
+    else {
+      x = Math.max(4, Math.min(from.left + 24, window.innerWidth - width - 4));
+      y = from.bottom - 1; // No gap: the pointer must not cross another item on its way in.
+    }
+  }
+  el.style.left = `${x}px`;
+  el.style.top = `${Math.max(4, Math.min(y, window.innerHeight - height - 4))}px`;
+};
+
+const showMenu = (items: MenuItem[], x: number, y: number, paths: string[], level = 0, from?: DOMRect): HTMLElement => {
   document.querySelectorAll<HTMLElement>('.menu').forEach((m) => Number(m.dataset.level) >= level && m.remove());
   const el = document.createElement('div');
   el.className = 'popup menu';
@@ -534,7 +561,7 @@ const showMenu = (items: MenuItem[], x: number, y: number, paths: string[], leve
     document.querySelectorAll<HTMLElement>('.menu').forEach((m) => Number(m.dataset.level) > level && m.remove());
     if (it.sub && !it.disabled) {
       const r = target.getBoundingClientRect();
-      showMenu(it.sub, r.right + 2, r.top - 5, paths, level + 1);
+      showMenu(it.sub, r.right + 2, r.top - 5, paths, level + 1, r);
       target.focus({ preventScroll: true });
     }
   });
@@ -551,11 +578,11 @@ const showMenu = (items: MenuItem[], x: number, y: number, paths: string[], leve
     else if ((e.key === 'Enter' || e.key === ' ') && it && it !== '-') {
       if (it.sub) {
         const r = (document.activeElement as HTMLElement).getBoundingClientRect();
-        showMenu(it.sub, r.right + 2, r.top - 5, paths, level + 1).querySelector<HTMLElement>('.mi:not(.dis)')?.focus();
+        showMenu(it.sub, r.right + 2, r.top - 5, paths, level + 1, r).querySelector<HTMLElement>('.mi:not(.dis)')?.focus();
       } else run(it);
     } else if (e.key === 'ArrowRight' && it && it !== '-' && it.sub) {
       const r = (document.activeElement as HTMLElement).getBoundingClientRect();
-      showMenu(it.sub, r.right + 2, r.top - 5, paths, level + 1).querySelector<HTMLElement>('.mi:not(.dis)')?.focus();
+      showMenu(it.sub, r.right + 2, r.top - 5, paths, level + 1, r).querySelector<HTMLElement>('.mi:not(.dis)')?.focus();
     } else if (e.key === 'ArrowLeft' && level > 0) {
       el.remove();
       document.querySelector<HTMLElement>(`.menu[data-level="${level - 1}"] .mi:focus-within, .menu[data-level="${level - 1}"] .mi`)?.focus();
@@ -566,7 +593,8 @@ const showMenu = (items: MenuItem[], x: number, y: number, paths: string[], leve
     e.preventDefault();
     e.stopPropagation();
   });
-  place(el, x, y);
+  if (from) placeSub(el, from);
+  else place(el, x, y);
   if (level === 0) el.querySelector<HTMLElement>('.mi:not(.dis)')?.focus({ preventScroll: true });
   return el;
 };
@@ -591,7 +619,7 @@ const showTip = (rowEl: HTMLElement) => {
   const line = (k: string, v?: string) => (v ? `<dt>${k}</dt><dd>${esc(v)}</dd>` : '');
   el.innerHTML = `<h5>${r.isDir ? ICONS.folder : fileIcon(r.name)}<span class="ellipsis">${esc(r.name)}</span>${state}</h5><dl>${line('Server', r.path)}${line('Local', r.localPath)}${
     r.isDir ? '' : line('Size', `${r.size}${r.bytes >= 1024 ? ` (${r.bytes.toLocaleString()} bytes)` : ''}`)
-  }${line('Modified', r.date + (r.changed ? ' · changed on the server' : ''))}${line('Permissions', r.permissions ? `${r.permissions}${r.mode ? ` (${r.mode})` : ''}` : undefined)}</dl>`;
+  }${line('Link to', r.isLink ? (r.linkTarget ?? 'unknown target') : undefined)}${line('Modified', r.date + (r.changed ? ' · changed on the server' : ''))}${line('Permissions', r.permissions ? `${r.permissions}${r.mode ? ` (${r.mode})` : ''}` : undefined)}</dl>`;
   const box = rowEl.getBoundingClientRect();
   place(el, box.left + 24, box.bottom + 4);
 };

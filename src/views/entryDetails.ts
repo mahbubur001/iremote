@@ -7,6 +7,10 @@ export interface DetailOptions {
   permissions: boolean;
   /** A details card (paths, size, date, permissions) when the pointer rests on a row. Off by default. */
   tooltips: boolean;
+  /** PhpStorm "Highlight Symlinks": links in italics with their target. On by default. */
+  symlinks: boolean;
+  /** PhpStorm "Highlight Mappings": mapping roots tinted, with the local folder they map to. On by default. */
+  mappings: boolean;
 }
 
 const UNITS = ['B', 'KB', 'MB', 'GB', 'TB'];

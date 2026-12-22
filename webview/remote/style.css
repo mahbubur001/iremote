@@ -26,6 +26,7 @@
   --excluded: var(--vscode-charts-orange, #e08855);
   --unmapped: var(--vscode-disabledForeground, var(--muted));
   --changed: var(--vscode-charts-blue, #548af7);
+  --link: var(--vscode-terminal-ansiCyan, var(--vscode-charts-green, #42b1a4));
   --ok: var(--vscode-testing-iconPassed, var(--vscode-charts-green, #5fad65));
   --error: var(--vscode-errorForeground, #db5c5c);
   --warn: var(--vscode-charts-yellow, #f2c55c);
@@ -423,6 +424,50 @@ svg .solid {
 .mapped-badge {
   color: var(--changed);
   background: color-mix(in srgb, var(--changed) 15%, transparent);
+}
+
+/* Highlight Mappings: mapping roots get a tint and a tag with the local folder they map to. */
+.row.maproot:not(.sel) {
+  background: color-mix(in srgb, var(--changed) 9%, transparent);
+  box-shadow: inset 2px 0 0 var(--changed);
+}
+
+.row.maproot:not(.sel):hover {
+  background: color-mix(in srgb, var(--changed) 14%, transparent);
+}
+
+.maptag {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  margin-left: 8px;
+  padding: 0 6px;
+  border-radius: 4px;
+  font-size: 0.82em;
+  line-height: 16px;
+  white-space: nowrap;
+  color: var(--changed);
+  background: color-mix(in srgb, var(--changed) 15%, transparent);
+}
+
+.maptag svg {
+  width: 11px;
+  height: 11px;
+}
+
+/* Highlight Symlinks: links in italics, in the link color, followed by their target. */
+.row.symlink .label {
+  font-style: italic;
+  color: var(--link);
+}
+
+.row.symlink .ico {
+  color: var(--link);
+}
+
+.row.symlink.sel .label,
+.row.symlink.sel .ico {
+  color: inherit;
 }
 
 .changed {
@@ -923,10 +968,18 @@ mark {
 }
 
 .row .hint,
+.row .maptag,
 .row .badge {
   flex: 0 1 auto;
   min-width: 0;
   overflow: hidden;
+  white-space: nowrap;
+}
+
+/* In a narrow view hints shrink (and clip) before the name does. */
+.row .hint,
+.row .maptag {
+  flex-shrink: 4;
 }
 
 @container (max-width: 460px) {
@@ -942,8 +995,7 @@ mark {
 }
 
 @container (max-width: 250px) {
-  .c-size,
-  .row .hint {
+  .c-size {
     display: none;
   }
 }
