@@ -98,7 +98,7 @@ types are known gets the "host key changed" warning, not the first-connection pr
   menu flags; menu actions run the same `iremote.remote.*` commands with the same `RemoteNode`s the former tree view
   passed. VS Code forwards keys from webviews to its keybindings but not as `focusedView`, so the view reports tree
   focus as the `iremote.remoteHost.focus` context key. Drops from the Explorer reach a webview only while Shift is
-  held.
+  held, and VS Code passes no drag data out of a webview (rows cannot be dragged onto the editor or Explorer).
 - **`webviews/`** — Deployment Settings, Sync and Change Permissions panels (the File Transfer panel is a webview view in `views/TransferView.ts`, UI in `webview/transfers/`). The browser side is in `webview/` (plain TypeScript with VS Code
   theme variables). Messages between the two sides are typed in `webview/shared/protocol.ts`. The settings panel keeps
   one connection to the server being edited (opened by Test connection, Browse or Autodetect, closed after 3 idle

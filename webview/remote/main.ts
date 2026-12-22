@@ -944,7 +944,8 @@ app.addEventListener('dragstart', (e) => {
   dragging = [...sel];
   e.dataTransfer.effectAllowed = 'copyMove';
   e.dataTransfer.setData(INTERNAL, JSON.stringify({ serverId, paths: dragging }));
-  // Dropped on an editor, the iremote:// resources open; on the Explorer they are copied (= download).
+  // VS Code does not pass drag data out of webviews, so dropping rows on the editor or the Explorer is not supported
+  // (open with double-click / Enter, download with Download from Here); the URIs are offered for other targets.
   e.dataTransfer.setData('text/uri-list', dragging.map((p) => `iremote://${encodeURIComponent(serverId!)}${encodeURI(p)}`).join('\r\n'));
 });
 
