@@ -140,10 +140,8 @@ export async function activate(context: vscode.ExtensionContext): Promise<TestAp
 
   const storage = context.storageUri ?? context.globalStorageUri;
   const bases = new MergeBaseStore(vscode.Uri.joinPath(storage, 'merge-base').fsPath);
-  // The deployer exists by the time a conflict asks for a merge.
-  let deployerRef: Deployer | undefined;
   const merge = (info: ConflictInfo) =>
-    mergeBeforeUpload(info, { servers, bases, tmpRoot: vscode.Uri.joinPath(storage, 'merge').fsPath, markOwnWrite: (p) => deployerRef?.markOwnWrite(p) });
+    mergeBeforeUpload(info, { servers, bases, tmpRoot: vscode.Uri.joinPath(storage, 'merge').fsPath, markOwnWrite: (p) => deployer.markOwnWrite(p) }); // called once the deployer exists
   const deployer = new Deployer(
     queue,
     cache,
@@ -155,7 +153,6 @@ export async function activate(context: vscode.ExtensionContext): Promise<TestAp
     },
     (id) => servers.poolById(id),
   );
-  deployerRef = deployer;
   // Turning "Keep base copies for merging" off deletes the stored base revisions (as PhpStorm does).
   const clearBases = () => {
     if (!config.projects.some((p) => p.config.options.keepMergeBase)) void bases.clear();
