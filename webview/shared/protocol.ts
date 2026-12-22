@@ -97,13 +97,26 @@ export type SettingsToHost =
   | { type: 'cancel' }
   | { type: 'test'; requestId: number; projectKey: string; server: UiServer; secret?: SecretChange }
   | { type: 'detectRoot'; requestId: number; projectKey: string; server: UiServer; secret?: SecretChange }
-  | { type: 'browseRemote'; requestId: number; projectKey: string; server: UiServer; secret?: SecretChange; path: string }
-  | { type: 'browseLocal'; requestId: number; projectKey: string; current: string; folders: boolean; relative: boolean };
+  | { type: 'browseLocal'; requestId: number; projectKey: string; current: string; folders: boolean; relative: boolean }
+  /**
+   * Folder contents for the path suggestions and the server folder tree. `local`: a project-relative or absolute
+   * path. `remote`: a server path; without `connect` it only uses the dialog's open connection (no login prompts
+   * while typing) and answers `code: 'notConnected'` when there is none.
+   */
+  | { type: 'listDir'; requestId: number; projectKey: string; side: 'local' | 'remote'; path: string; server?: UiServer; secret?: SecretChange; connect?: boolean };
 
 export type SettingsToWebview =
   | SettingsInit
   | { type: 'saved'; ok: boolean; message?: string; problems?: string[] }
-  | { type: 'result'; requestId: number; ok: boolean; message?: string; path?: string; entries?: { name: string; isDir: boolean }[] };
+  | {
+      type: 'result';
+      requestId: number;
+      ok: boolean;
+      message?: string;
+      code?: 'notConnected';
+      path?: string;
+      entries?: { name: string; isDir: boolean }[];
+    };
 
 // ---- Sync ------------------------------------------------------------------------------------
 
@@ -155,3 +168,82 @@ export interface PermissionsInit {
 export type PermissionsToWebview = { type: 'init' } & PermissionsInit;
 
 export type PermissionsToHost = { type: 'ready' } | { type: 'cancel' } | { type: 'ok'; mode: number; recursive: boolean };
+
+// ---- Remote Host ---------------------------------------------------------------------------------
+
+/** A server in the Remote Host switcher. */
+export interface RhServer {
+  id: string;
+  name: string;
+  type: ServerType;
+  /** "user@host:port", the URL of a WebDAV server or the folder of a local one. */
+  address: string;
+  rootPath: string;
+  scope: 'project' | 'global';
+  isDefault: boolean;
+  connected: boolean;
+}
+
+/** One entry of a listed folder, with everything the row, its tooltip and its menu need. */
+export interface RhRow {
+  name: string;
+  path: string;
+  isDir: boolean;
+  isLink: boolean;
+  size: string;
+  date: string;
+  /** "drwxr-xr-x" style, empty when the server reports no mode. */
+  permissions: string;
+  /** 'mapped' (deployed with the project), 'unmapped' (outside every mapping) or 'excluded'. */
+  state: 'mapped' | 'unmapped' | 'excluded';
+  /** Listed in the excluded paths itself (offers "Remove Path from Excluded"). */
+  excludedListed: boolean;
+  /** Project folder this path is a mapping root of. */
+  mappingRoot?: string;
+  localPath?: string;
+  web: boolean;
+  chmod: boolean;
+  ssh: boolean;
+  /** The server copy changed since the last upload or download (it differs from the recorded state). */
+  changed: boolean;
+  mtime: number;
+  bytes: number;
+  mode?: string;
+}
+
+export interface RhState {
+  type: 'state';
+  servers: RhServer[];
+  current?: string;
+  details: { size: boolean; date: boolean; permissions: boolean };
+  /** Root of the current server: its own menu flags (Sync with Local, SSH, web). */
+  root?: { path: string; mapped: boolean; web: boolean; ssh: boolean };
+  clipboard: boolean;
+  isMac: boolean;
+}
+
+export type RemoteHostToWebview =
+  | RhState
+  | { type: 'children'; serverId: string; path: string; rows?: RhRow[]; error?: string }
+  /** Folders whose listing changed: `path` and everything below it (all when absent) is listed again. */
+  | { type: 'invalidate'; serverId?: string; path?: string }
+  | { type: 'reveal'; serverId: string; path: string; expand: boolean }
+  | { type: 'collapseAll' }
+  | { type: 'busy'; paths: string[]; summary?: string }
+  /** Inline name editor for Rename / New File / New Folder; answered with `nameDone`. */
+  | { type: 'editName'; id: number; mode: 'rename' | 'newFile' | 'newFolder'; path: string; value: string }
+  | { type: 'clipboard'; filled: boolean };
+
+export type RemoteHostToHost =
+  | { type: 'ready' }
+  | { type: 'list'; serverId: string; path: string }
+  | { type: 'select'; serverId: string; paths: string[] }
+  | { type: 'open'; serverId: string; path: string }
+  | { type: 'command'; command: string; serverId: string; paths: string[] }
+  | { type: 'switchServer'; id: string }
+  | { type: 'run'; command: string; args?: unknown[] }
+  | { type: 'move'; serverId: string; paths: string[]; targetDir: string }
+  | { type: 'dropFiles'; serverId: string; targetDir: string; uris: string[] }
+  | { type: 'nameDone'; id: number; value?: string }
+  /** The tree itself has keyboard focus (not an input in it): the view's keybindings apply. */
+  | { type: 'treeFocus'; focused: boolean };

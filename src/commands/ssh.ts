@@ -265,7 +265,7 @@ export const registerSshCommands = (s: Services): { sessions: SshSessions; dispo
     vscode.commands.registerCommand(
       'iremote.remote.openSshSession',
       guarded('Start SSH session', async (node?: RemoteNode) => {
-        const n = node ?? s.tree.treeView.selection[0];
+        const n = node ?? s.tree.selection[0];
         if (!n || n.kind === 'error') return;
         const dir = n.kind === 'server' || isDirStat(n.stat) ? nodePath(n) : posix.dirname(n.path);
         await sessions.startOn(n.server, dir);

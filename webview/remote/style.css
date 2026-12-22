@@ -1,0 +1,953 @@
+@import '../shared/base.css';
+
+/*
+ * Remote Host tool window (PhpStorm / IntelliJ New UI layout) drawn with the VS Code theme: it follows whatever theme
+ * is active (an IntelliJ-like one makes it look like the original).
+ */
+:root {
+  --row: 24px;
+  --indent: 16px;
+  --bg: var(--vscode-sideBar-background, var(--vscode-editor-background));
+  --fg: var(--vscode-sideBar-foreground, var(--vscode-foreground));
+  --muted: var(--vscode-descriptionForeground);
+  --hover: var(--vscode-list-hoverBackground);
+  --sel: var(--vscode-list-inactiveSelectionBackground);
+  --sel-fg: var(--vscode-list-inactiveSelectionForeground, var(--fg));
+  --sel-focus: var(--vscode-list-activeSelectionBackground);
+  --sel-focus-fg: var(--vscode-list-activeSelectionForeground, var(--fg));
+  --focus: var(--vscode-focusBorder);
+  --sep: var(--vscode-sideBarSectionHeader-border, var(--vscode-panel-border, rgba(128, 128, 128, 0.25)));
+  --popup: var(--vscode-menu-background, var(--vscode-editorWidget-background));
+  --popup-fg: var(--vscode-menu-foreground, var(--fg));
+  --popup-border: var(--vscode-menu-border, var(--vscode-widget-border, var(--sep)));
+  --popup-sel: var(--vscode-menu-selectionBackground, var(--sel-focus));
+  --popup-sel-fg: var(--vscode-menu-selectionForeground, var(--sel-focus-fg));
+  --shadow: 0 6px 24px var(--vscode-widget-shadow, rgba(0, 0, 0, 0.36));
+  --excluded: var(--vscode-charts-orange, #e08855);
+  --unmapped: var(--vscode-disabledForeground, var(--muted));
+  --changed: var(--vscode-charts-blue, #548af7);
+  --ok: var(--vscode-testing-iconPassed, var(--vscode-charts-green, #5fad65));
+  --error: var(--vscode-errorForeground, #db5c5c);
+  --warn: var(--vscode-charts-yellow, #f2c55c);
+  --mono: var(--vscode-editor-font-family, ui-monospace, Menlo, Consolas, monospace);
+}
+
+html,
+body {
+  background: var(--bg);
+  color: var(--fg);
+}
+
+#app {
+  display: flex;
+  flex-direction: column;
+  height: 100vh;
+  user-select: none;
+}
+
+svg {
+  flex: none;
+  width: 16px;
+  height: 16px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.4;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+svg .solid {
+  fill: currentColor;
+  stroke: none;
+}
+
+.ellipsis {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* ---- Toolbar: server switcher and path ---- */
+
+.toolbar {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 6px 8px 4px 10px;
+}
+
+.server-box {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+  height: 28px;
+  padding: 0 7px;
+  color: inherit;
+  background: transparent;
+  border: 1px solid var(--vscode-dropdown-border, var(--sep));
+  border-radius: 6px;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.server-box:hover {
+  background: var(--hover);
+}
+
+.server-box.open,
+.server-box:focus-visible {
+  outline: none;
+  border-color: var(--focus);
+  box-shadow: 0 0 0 1px var(--focus);
+}
+
+.server-box .nm {
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.server-box .meta {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  color: var(--muted);
+  font-size: 0.92em;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.server-box > svg:last-child {
+  color: var(--muted);
+}
+
+.def .star {
+  width: 11px;
+  height: 11px;
+  color: var(--warn);
+  vertical-align: -1px;
+}
+
+.dot {
+  flex: none;
+  width: 7px;
+  height: 7px;
+  background: var(--unmapped);
+  border-radius: 50%;
+}
+
+.dot.on {
+  background: var(--ok);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--ok) 22%, transparent);
+}
+
+.dot.err {
+  background: var(--error);
+}
+
+.dot.small {
+  width: 6px;
+  height: 6px;
+  box-shadow: none;
+}
+
+.type {
+  display: inline-flex;
+}
+
+.fam-sftp {
+  color: var(--vscode-charts-orange, #e08855);
+}
+
+.fam-ftp {
+  color: var(--vscode-charts-blue, #548af7);
+}
+
+.fam-webdav {
+  color: var(--vscode-charts-purple, #a571e6);
+}
+
+.fam-local {
+  color: var(--vscode-charts-green, #5fad65);
+}
+
+.ib {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  padding: 0;
+  color: var(--vscode-icon-foreground, var(--fg));
+  background: transparent;
+  border: none;
+  border-radius: 5px;
+  cursor: pointer;
+}
+
+.ib:hover {
+  background: var(--vscode-toolbar-hoverBackground, var(--hover));
+}
+
+.path-bar {
+  display: flex;
+  align-items: center;
+  gap: 1px;
+  overflow: hidden;
+  padding: 0 8px 5px 10px;
+  color: var(--muted);
+  font-size: 0.92em;
+  white-space: nowrap;
+}
+
+.path-bar svg {
+  width: 11px;
+  height: 11px;
+}
+
+.crumb {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 1px 4px;
+  border-radius: 4px;
+  cursor: pointer;
+}
+
+.crumb:last-child {
+  color: var(--fg);
+}
+
+.crumb:hover {
+  color: var(--fg);
+  background: var(--hover);
+}
+
+.crumb.root svg {
+  width: 13px;
+  height: 13px;
+}
+
+/* ---- Columns header ---- */
+
+.cols {
+  display: flex;
+  align-items: center;
+  height: 22px;
+  padding: 0 10px 0 12px;
+  color: var(--muted);
+  font-size: 0.85em;
+  border-top: 1px solid var(--sep);
+  border-bottom: 1px solid var(--sep);
+}
+
+.cols .c-name {
+  flex: 1;
+}
+
+/* ---- Tree ---- */
+
+.tree {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  padding: 2px 0 8px;
+  outline: none;
+}
+
+.row {
+  position: relative;
+  display: flex;
+  align-items: center;
+  height: var(--row);
+  padding: 0 10px 0 calc(6px + var(--depth, 0) * var(--indent));
+  white-space: nowrap;
+  cursor: default;
+}
+
+.row:hover {
+  background: var(--hover);
+}
+
+.row.sel {
+  color: var(--sel-fg);
+  background: var(--sel);
+}
+
+.tree:focus .row.sel,
+.tree:focus-within .row.sel {
+  color: var(--sel-focus-fg);
+  background: var(--sel-focus);
+}
+
+.tree:focus .row.cursor {
+  outline: 1px solid var(--vscode-list-focusOutline, var(--focus));
+  outline-offset: -1px;
+}
+
+.twist {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 16px;
+  height: 16px;
+  color: var(--muted);
+}
+
+.twist svg {
+  width: 12px;
+  height: 12px;
+  transition: transform 0.12s;
+}
+
+.row[aria-expanded='true'] > .twist svg {
+  transform: rotate(90deg);
+}
+
+.twist.none {
+  visibility: hidden;
+}
+
+.ico {
+  display: inline-flex;
+  margin: 0 6px 0 2px;
+}
+
+.ico .folder {
+  color: var(--vscode-icon-foreground, var(--muted));
+}
+
+.ico .folder .fill,
+.file .fill {
+  fill: color-mix(in srgb, currentColor 14%, transparent);
+}
+
+.file {
+  color: var(--vscode-icon-foreground, var(--muted));
+}
+
+.file .tag {
+  stroke: none;
+}
+
+.file .tag-text {
+  fill: var(--vscode-editor-background, #1e1f22);
+  stroke: none;
+  font: 700 4.6px var(--vscode-font-family, sans-serif);
+}
+
+.tag-purple {
+  fill: var(--vscode-charts-purple, #a571e6);
+}
+
+.tag-yellow {
+  fill: var(--vscode-charts-yellow, #f2c55c);
+}
+
+.tag-blue {
+  fill: var(--vscode-charts-blue, #548af7);
+}
+
+.tag-orange {
+  fill: var(--vscode-charts-orange, #e08855);
+}
+
+.tag-green {
+  fill: var(--vscode-charts-green, #5fad65);
+}
+
+.tag-red,
+.tag-pink {
+  fill: var(--vscode-charts-red, #db5c5c);
+}
+
+.tag-teal {
+  fill: var(--vscode-terminal-ansiCyan, #42b1a4);
+}
+
+.tag-gray {
+  fill: var(--muted);
+}
+
+.label {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.row.unmapped .label {
+  color: var(--unmapped);
+}
+
+.row.excluded .label,
+.row.excluded .ico {
+  color: var(--excluded);
+}
+
+.row.sel .label,
+.row.sel .ico {
+  color: inherit;
+}
+
+.hint {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  margin-left: 8px;
+  color: var(--muted);
+  font-size: 0.9em;
+}
+
+.hint svg {
+  width: 12px;
+  height: 12px;
+}
+
+.badge {
+  margin-left: 8px;
+  padding: 0 5px;
+  border-radius: 4px;
+  font-size: 0.82em;
+  line-height: 16px;
+  color: var(--muted);
+  background: var(--hover);
+}
+
+.excluded-badge {
+  color: var(--excluded);
+  background: color-mix(in srgb, var(--excluded) 15%, transparent);
+}
+
+.mapped-badge {
+  color: var(--changed);
+  background: color-mix(in srgb, var(--changed) 15%, transparent);
+}
+
+.changed {
+  flex: none;
+  width: 6px;
+  height: 6px;
+  margin-left: 6px;
+  background: var(--changed);
+  border-radius: 50%;
+}
+
+.grow {
+  flex: 1;
+  min-width: 8px;
+}
+
+.col {
+  flex: none;
+  color: var(--muted);
+  font-size: 0.92em;
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+}
+
+.row.sel .col {
+  color: inherit;
+  opacity: 0.8;
+}
+
+.c-size {
+  width: 60px;
+}
+
+.c-date {
+  width: 118px;
+  padding-left: 10px;
+}
+
+.c-perm {
+  width: 92px;
+  padding-left: 10px;
+  font-family: var(--mono);
+  font-size: 0.88em;
+}
+
+.cols .c-perm {
+  font-family: inherit;
+}
+
+mark {
+  color: var(--vscode-editor-findMatchHighlightForeground, inherit);
+  background: var(--vscode-editor-findMatchHighlightBackground, rgba(242, 197, 92, 0.45));
+  border-radius: 2px;
+}
+
+.row.drop {
+  background: color-mix(in srgb, var(--focus) 18%, transparent);
+  box-shadow: inset 0 0 0 1px var(--focus);
+}
+
+.spin {
+  flex: none;
+  width: 13px;
+  height: 13px;
+  margin-left: 6px;
+  border: 2px solid color-mix(in srgb, var(--fg) 18%, transparent);
+  border-top-color: var(--focus);
+  border-radius: 50%;
+  animation: spin 0.9s linear infinite;
+}
+
+.spin.small {
+  width: 11px;
+  height: 11px;
+  margin: 0;
+}
+
+@keyframes spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.skel {
+  height: 9px;
+  background: linear-gradient(90deg, var(--hover), color-mix(in srgb, var(--fg) 14%, transparent), var(--hover));
+  background-size: 200% 100%;
+  border-radius: 4px;
+  animation: shimmer 1.4s infinite;
+}
+
+@keyframes shimmer {
+  to {
+    background-position: -200% 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .spin,
+  .skel,
+  .twist svg {
+    animation: none;
+    transition: none;
+  }
+}
+
+.row.note {
+  gap: 6px;
+  color: var(--muted);
+}
+
+.row.note.error {
+  color: var(--error);
+}
+
+.row.note .link {
+  margin-left: 8px;
+}
+
+.empty-folder {
+  padding: 6px 12px;
+  color: var(--muted);
+  font-style: italic;
+}
+
+/* Inline rename / new file */
+.inline-edit {
+  flex: 0 1 220px;
+  height: 20px !important;
+  min-width: 80px;
+  padding: 0 5px !important;
+  border-radius: 3px !important;
+  user-select: text;
+}
+
+.row.editing {
+  background: var(--sel);
+}
+
+.edit-error {
+  margin: 0 10px 2px calc(46px + var(--depth, 0) * var(--indent));
+  padding: 3px 8px;
+  color: var(--vscode-inputValidation-errorForeground, var(--fg));
+  background: var(--vscode-inputValidation-errorBackground, color-mix(in srgb, var(--error) 18%, transparent));
+  border: 1px solid var(--vscode-inputValidation-errorBorder, var(--error));
+  border-radius: 4px;
+  font-size: 0.9em;
+}
+
+/* Speed search: start typing in the tree */
+.speed {
+  position: sticky;
+  bottom: 6px;
+  left: 10px;
+  z-index: 5;
+  display: none;
+  align-items: center;
+  gap: 6px;
+  width: fit-content;
+  height: 26px;
+  margin: 6px 10px 0;
+  padding: 0 8px;
+  background: var(--vscode-editorWidget-background, var(--popup));
+  border: 1px solid var(--focus);
+  border-radius: 6px;
+  box-shadow: var(--shadow);
+}
+
+.speed.on {
+  display: flex;
+}
+
+.speed .n {
+  color: var(--muted);
+  font-size: 0.9em;
+}
+
+.speed.none {
+  border-color: var(--error);
+}
+
+.speed.none .q {
+  color: var(--error);
+}
+
+/* ---- Footer ---- */
+
+.foot {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  min-height: 24px;
+  padding: 0 10px;
+  color: var(--muted);
+  font-size: 0.88em;
+  border-top: 1px solid var(--sep);
+}
+
+/* ---- Empty and error states ---- */
+
+.empty {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  padding: 24px;
+  color: var(--muted);
+  text-align: center;
+}
+
+.empty .art {
+  display: grid;
+  place-items: center;
+  width: 52px;
+  height: 52px;
+  color: var(--fg);
+  background: var(--hover);
+  border-radius: 14px;
+}
+
+.empty .art svg {
+  width: 26px;
+  height: 26px;
+}
+
+.empty h4 {
+  margin: 4px 0 0;
+  color: var(--fg);
+  font-size: 1.05em;
+  font-weight: 600;
+}
+
+.empty p {
+  max-width: 240px;
+  margin: 0;
+}
+
+.btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 28px;
+  padding: 0 14px;
+  color: var(--vscode-button-foreground);
+  background: var(--vscode-button-background);
+  border: none;
+  border-radius: 6px;
+  font: inherit;
+  cursor: pointer;
+}
+
+.btn:hover {
+  background: var(--vscode-button-hoverBackground);
+}
+
+.banner {
+  display: flex;
+  gap: 8px;
+  margin: 6px 8px;
+  padding: 8px 10px;
+  background: var(--vscode-inputValidation-errorBackground, color-mix(in srgb, var(--error) 14%, transparent));
+  border: 1px solid var(--vscode-inputValidation-errorBorder, var(--error));
+  border-radius: 6px;
+}
+
+.banner > .codicon {
+  margin-top: 2px;
+  color: var(--error);
+}
+
+.banner .muted {
+  margin-top: 2px;
+  color: var(--muted);
+  word-break: break-word;
+  user-select: text;
+}
+
+.banner .acts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  margin-top: 6px;
+}
+
+.link {
+  color: var(--vscode-textLink-foreground);
+  cursor: pointer;
+}
+
+.link:hover {
+  color: var(--vscode-textLink-activeForeground);
+  text-decoration: underline;
+}
+
+/* ---- Popups: server switcher, menus, tooltip ---- */
+
+.popup {
+  position: fixed;
+  z-index: 30;
+  min-width: 220px;
+  padding: 4px;
+  color: var(--popup-fg);
+  background: var(--popup);
+  border: 1px solid var(--popup-border);
+  border-radius: 8px;
+  box-shadow: var(--shadow);
+}
+
+.popup .search {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 1px 1px 4px;
+  padding: 0 8px;
+  color: var(--muted);
+  background: var(--vscode-input-background);
+  border: 1px solid var(--focus);
+  border-radius: 5px;
+}
+
+.popup .search input {
+  flex: 1;
+  height: 26px;
+  padding: 0;
+  background: transparent;
+  border: none;
+  box-shadow: none !important;
+}
+
+.popup .list {
+  max-height: 320px;
+  overflow-y: auto;
+}
+
+.grp {
+  padding: 6px 8px 2px;
+  color: var(--muted);
+  font-size: 0.85em;
+}
+
+.mi {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 26px;
+  padding: 0 8px;
+  border-radius: 5px;
+  cursor: pointer;
+  white-space: nowrap;
+  outline: none;
+}
+
+.mi:hover,
+.mi:focus,
+.mi.hl {
+  color: var(--popup-sel-fg);
+  background: var(--popup-sel);
+}
+
+.mi-ico {
+  display: inline-flex;
+  width: 16px;
+  opacity: 0.9;
+}
+
+.mi-label {
+  flex: 1;
+}
+
+.mi .kbd {
+  padding-left: 24px;
+  opacity: 0.6;
+  font-size: 0.9em;
+}
+
+.mi .sub {
+  opacity: 0.7;
+}
+
+.mi.danger {
+  color: var(--error);
+}
+
+.mi.danger:hover,
+.mi.danger:focus {
+  color: #fff;
+  background: var(--error);
+}
+
+.mi.dis {
+  opacity: 0.45;
+  cursor: default;
+}
+
+.mi.dis:hover,
+.mi.dis:focus {
+  color: inherit;
+  background: transparent;
+}
+
+.msep {
+  height: 1px;
+  margin: 4px 6px;
+  background: var(--vscode-menu-separatorBackground, var(--popup-border));
+}
+
+.mi.srv {
+  height: 38px;
+}
+
+.mi.srv .two {
+  display: grid;
+  flex: 1;
+  min-width: 0;
+  line-height: 1.25;
+}
+
+.mi.srv small {
+  overflow: hidden;
+  color: var(--muted);
+  font-size: 0.88em;
+  text-overflow: ellipsis;
+}
+
+.mi.srv:hover small,
+.mi.srv.hl small {
+  color: inherit;
+  opacity: 0.75;
+}
+
+.mi.srv .right {
+  margin-left: auto;
+}
+
+.popup-foot {
+  display: flex;
+  gap: 4px;
+  margin-top: 4px;
+  padding-top: 4px;
+  border-top: 1px solid var(--popup-border);
+}
+
+.popup-foot .mi {
+  flex: 1;
+  justify-content: center;
+  color: var(--vscode-textLink-foreground);
+}
+
+.tip {
+  width: 300px;
+  padding: 10px 12px;
+  pointer-events: none;
+}
+
+.tip h5 {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0 0 6px;
+  font-size: 1em;
+}
+
+.tip h5 .badge {
+  margin-left: auto;
+}
+
+.tip dl {
+  display: grid;
+  grid-template-columns: 78px 1fr;
+  gap: 3px 8px;
+  margin: 0;
+}
+
+.tip dt {
+  color: var(--muted);
+}
+
+.tip dd {
+  overflow: hidden;
+  margin: 0;
+  font-family: var(--mono);
+  font-size: 0.9em;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* Narrow sidebar: names keep their room; columns drop out (permissions first, then date, then size). */
+#app {
+  container-type: inline-size;
+}
+
+.row .label,
+.row .inline-edit {
+  flex: 0 1 auto;
+  min-width: 48px;
+}
+
+.row .hint,
+.row .badge {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+}
+
+@container (max-width: 460px) {
+  .c-perm {
+    display: none;
+  }
+}
+
+@container (max-width: 360px) {
+  .c-date {
+    display: none;
+  }
+}
+
+@container (max-width: 250px) {
+  .c-size,
+  .row .hint {
+    display: none;
+  }
+}
+
+.tree.drop-root {
+  box-shadow: inset 0 0 0 1px var(--focus);
+}

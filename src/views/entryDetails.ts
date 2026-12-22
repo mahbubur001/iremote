@@ -41,19 +41,3 @@ export function formatPermissions(stat: Pick<RemoteStat, 'mode'>): string {
   };
   return triad((m >> 6) & 7, !!(m & 0o4000), 's') + triad((m >> 3) & 7, !!(m & 0o2000), 's') + triad(m & 7, !!(m & 0o1000), 't');
 }
-
-/** The tree item description for an entry: the enabled columns, separated by two spaces; size only for files. */
-export function entryDescription(stat: RemoteStat, isDir: boolean, opts: DetailOptions): string {
-  const parts: string[] = [];
-  if (stat.type === 'symlink') parts.push('→ link');
-  if (opts.size && !isDir) parts.push(formatSize(stat.size));
-  if (opts.date) {
-    const date = formatDate(stat.mtime);
-    if (date) parts.push(date);
-  }
-  if (opts.permissions) {
-    const perms = formatPermissions(stat);
-    if (perms) parts.push(perms);
-  }
-  return parts.join('  ');
-}

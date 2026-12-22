@@ -132,7 +132,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<TestAp
   const sync = new SyncEngine(deployer, cache);
   const fsProvider = new RemoteFileSystemProvider(servers, config);
   RemoteFileSystemProvider.register(context, fsProvider);
-  const tree = new RemoteHostTree(context, config, servers);
+  const tree = new RemoteHostTree(context, config, servers, queue, cache);
 
   const services: Services = { context, config, credentials, servers, queue, cache, deployer, sync, fsProvider, tree };
 

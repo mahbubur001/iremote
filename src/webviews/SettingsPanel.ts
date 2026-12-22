@@ -1,10 +1,11 @@
 import * as vscode from 'vscode';
-import { relative, isAbsolute, sep, posix } from 'node:path';
+import { relative, isAbsolute, join, sep, posix } from 'node:path';
+import { readdir, stat } from 'node:fs/promises';
 import type { Services } from '../services';
 import type { Project, ResolvedServer } from '../config/ConfigStore';
 import type { GlobalServer, ProjectConfigFile, ServerConfig } from '../config/schema';
 import type { RemoteClient } from '../protocol/types';
-import { errorMessage } from '../protocol/types';
+import { errorMessage, RemoteError } from '../protocol/types';
 import { log } from '../util/log';
 import { mergeGlobalServers } from '../config/globalServers';
 import { webviewHtml } from './html';
@@ -41,6 +42,21 @@ const connectionOnly = (s: UiServer): GlobalServer => {
   return rest;
 };
 
+/** Fields that decide how the dialog connects; editing others (name, root path, mappings) keeps its connection. */
+const connectionKey = (s: UiServer, secret: SecretChange | undefined): string =>
+  JSON.stringify([
+    s.id, s.type, s.host, s.port, s.username, s.auth, s.privateKeyPath, s.sshConfigHost, s.jumpHost, s.passive,
+    s.allowUntrustedCertificate, s.trustedCertificateFingerprint, s.webdavAuth, s.encoding, secret?.password, secret?.passphrase,
+  ]);
+
+/** The dialog closes its connection after this long without a request. */
+const SESSION_IDLE_MS = 3 * 60_000;
+
+type RequestResult = { ok: boolean; message?: string; path?: string; entries?: { name: string; isDir: boolean }[] };
+
+const byDirThenName = (a: { name: string; isDir: boolean }, b: { name: string; isDir: boolean }) =>
+  Number(b.isDir) - Number(a.isDir) || a.name.localeCompare(b.name);
+
 /** Connection settings of the global servers shown in the dialog (the first copy wins: all projects share them). */
 const globalServersOf = (projects: UiProject[]): GlobalServer[] => {
   const byId = new Map<string, GlobalServer>();
@@ -55,6 +71,14 @@ export class SettingsPanel {
 
   /** Global servers as the dialog last received them; saving applies only the differences to servers.json. */
   private openedGlobals: GlobalServer[] = [];
+
+  /**
+   * The dialog's connection to the server being edited. Test connection, Browse and Autodetect open it (and may ask
+   * for a password); path suggestions only reuse it, so typing never triggers a login prompt. Requests run one at a
+   * time because FTP connections cannot overlap commands.
+   */
+  private session?: { key: string; client: RemoteClient; cleanup?: () => void; queue: Promise<unknown>; idle?: ReturnType<typeof setTimeout> };
+  private connecting?: { key: string; promise: Promise<RemoteClient> };
 
   private static pendingServer?: string;
   private static pendingModal = false;
@@ -193,7 +217,7 @@ export class SettingsPanel {
       case 'save':
         return this.save(m.projects, m.secrets, m.close);
       case 'test':
-        return this.withTempClient(m.requestId, m.server, m.secret, async (c) => {
+        return this.withSession(m.requestId, m.server, m.secret, 'fresh', async (c) => {
           const root = m.server.rootPath || '/';
           const st = await c.stat(root);
           if (!st) return { ok: false, message: `Connected, but the root path "${root}" does not exist.` };
@@ -202,15 +226,21 @@ export class SettingsPanel {
           return { ok: true, message: `Connected to ${m.server.name || m.server.host} successfully.` };
         });
       case 'detectRoot':
-        return this.withTempClient(m.requestId, m.server, m.secret, async (c) => ({ ok: true, path: await c.homeDir() }));
-      case 'browseRemote':
-        return this.withTempClient(m.requestId, m.server, m.secret, async (c) => {
+        return this.withSession(m.requestId, m.server, m.secret, 'connect', async (c) => ({ ok: true, path: await c.homeDir() }));
+      case 'listDir': {
+        if (m.side === 'local') return this.listLocal(m.requestId, m.projectKey, m.path);
+        if (!m.server) return this.post({ type: 'result', requestId: m.requestId, ok: false, message: 'No server.' });
+        return this.withSession(m.requestId, m.server, m.secret, m.connect ? 'connect' : 'reuse', async (c) => {
           const path = m.path || (await c.homeDir());
-          const entries = (await c.list(path))
-            .map((e) => ({ name: e.name, isDir: e.type === 'dir' || e.targetType === 'dir' }))
-            .sort((a, b) => Number(b.isDir) - Number(a.isDir) || a.name.localeCompare(b.name));
-          return { ok: true, path, entries };
+          try {
+            const entries = (await c.list(path)).map((e) => ({ name: e.name, isDir: e.type === 'dir' || e.targetType === 'dir' })).sort(byDirThenName);
+            return { ok: true, path, entries };
+          } catch (e) {
+            if (e instanceof RemoteError && e.code === 'NotFound') return { ok: false, message: `${path} does not exist on the server (yet) — the path is kept as typed.` };
+            throw e;
+          }
         });
+      }
       case 'browseLocal': {
         const project = this.project(m.projectKey);
         const base = project?.folder.uri;
@@ -233,28 +263,92 @@ export class SettingsPanel {
     }
   }
 
-  private async withTempClient(
+  /** Lists a project folder (relative to the project root) or an absolute local folder for the path suggestions. */
+  private async listLocal(requestId: number, key: string, path: string): Promise<void> {
+    const project = this.project(key);
+    const dir = isAbsolute(path) ? path : project ? join(project.root, path) : undefined;
+    if (!dir) return this.post({ type: 'result', requestId, ok: false, message: 'No project folder.' });
+    try {
+      const dirents = (await readdir(dir, { withFileTypes: true })).slice(0, 1000);
+      const entries = await Promise.all(
+        dirents.map(async (d) => ({
+          name: d.name,
+          isDir: d.isDirectory() || (d.isSymbolicLink() && (await stat(join(dir, d.name)).then((st) => st.isDirectory(), () => false))),
+        })),
+      );
+      this.post({ type: 'result', requestId, ok: true, path, entries: entries.sort(byDirThenName) });
+    } catch (e) {
+      this.post({ type: 'result', requestId, ok: false, message: errorMessage(e) });
+    }
+  }
+
+  /**
+   * Runs `fn` on the dialog's connection. `reuse` answers "notConnected" when there is none for these settings,
+   * `connect` opens one if needed, `fresh` always reconnects (Test connection).
+   */
+  private async withSession(
     requestId: number,
     ui: UiServer,
     secret: SecretChange | undefined,
-    fn: (c: RemoteClient) => Promise<{ ok: boolean; message?: string; path?: string; entries?: { name: string; isDir: boolean }[] }>,
+    mode: 'reuse' | 'connect' | 'fresh',
+    fn: (c: RemoteClient) => Promise<RequestResult>,
   ): Promise<void> {
+    try {
+      const client = await this.sessionClient(ui, secret, mode);
+      if (!client) return this.post({ type: 'result', requestId, ok: false, code: 'notConnected' });
+      const session = this.session;
+      const run = (session?.queue ?? Promise.resolve()).then(() => fn(client));
+      if (session) session.queue = run.catch(() => undefined);
+      this.post({ type: 'result', requestId, ...(await run) });
+    } catch (e) {
+      if (mode !== 'reuse') log.error(`Deployment settings: ${ui.name}`, e);
+      if (!this.session?.client.connected) await this.closeSession();
+      this.post({ type: 'result', requestId, ok: false, message: errorMessage(e) });
+    } finally {
+      this.touchSession();
+    }
+  }
+
+  private async sessionClient(ui: UiServer, secret: SecretChange | undefined, mode: 'reuse' | 'connect' | 'fresh'): Promise<RemoteClient | undefined> {
+    const key = connectionKey(ui, secret);
+    if (mode !== 'fresh') {
+      if (this.session?.key === key && this.session.client.connected) return this.session.client;
+      if (this.connecting?.key === key) return this.connecting.promise;
+      if (mode === 'reuse') return undefined;
+    }
+    await this.closeSession();
     const server = fromUi(ui);
     if (secret?.password !== undefined) this.s.credentials.setSession(server.id, 'password', secret.password);
     if (secret?.passphrase !== undefined) this.s.credentials.setSession(server.id, 'passphrase', secret.passphrase);
-    let client: RemoteClient | undefined;
-    let cleanup: (() => void) | undefined;
+    const promise = this.s.servers.connectClient(server).then(({ client, cleanup }) => {
+      this.session = { key, client, cleanup, queue: Promise.resolve() };
+      client.onClose(() => {
+        if (this.session?.client === client) void this.closeSession();
+      });
+      return client;
+    });
+    this.connecting = { key, promise };
     try {
-      ({ client, cleanup } = await this.s.servers.connectClient(server));
-      const result = await fn(client);
-      this.post({ type: 'result', requestId, ...result });
-    } catch (e) {
-      log.error(`Connection test for ${server.name}`, e);
-      this.post({ type: 'result', requestId, ok: false, message: errorMessage(e) });
+      return await promise;
     } finally {
-      await client?.close().catch(() => undefined);
-      cleanup?.();
+      if (this.connecting?.promise === promise) this.connecting = undefined;
     }
+  }
+
+  private touchSession(): void {
+    const session = this.session;
+    if (!session) return;
+    if (session.idle) clearTimeout(session.idle);
+    session.idle = setTimeout(() => this.session === session && void this.closeSession(), SESSION_IDLE_MS);
+  }
+
+  private async closeSession(): Promise<void> {
+    const session = this.session;
+    this.session = undefined;
+    if (!session) return;
+    if (session.idle) clearTimeout(session.idle);
+    await session.client.close().catch(() => undefined);
+    session.cleanup?.();
   }
 
   private async save(projects: UiProject[], secrets: Record<string, SecretChange>, close: boolean): Promise<void> {
@@ -315,6 +409,7 @@ export class SettingsPanel {
 
   private dispose(): void {
     SettingsPanel.current = undefined;
+    void this.closeSession();
     this.disposables.forEach((d) => d.dispose());
   }
 }

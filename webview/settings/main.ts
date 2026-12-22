@@ -15,6 +15,7 @@ import type {
 
 type Selection = { kind: 'server'; id: string } | { kind: 'options' } | undefined;
 type Tab = 'connection' | 'mappings' | 'excluded';
+type Result = Extract<SettingsToWebview, { type: 'result' }>;
 
 let projects: UiProject[] = [];
 let activeKey = '';
@@ -25,35 +26,42 @@ let secretChanges: Record<string, SecretChange> = {};
 let problems: string[] = [];
 let dirty = false;
 let status: { kind: 'info' | 'error' | 'ok'; text: string } | undefined;
+let query = '';
+let advancedOpen = false;
 let requestSeq = 0;
-const pending = new Map<number, (r: Extract<SettingsToWebview, { type: 'result' }>) => void>();
-const testResults = new Map<string, { ok: boolean; message: string; running?: boolean }>();
+const pending = new Map<number, (r: Result) => void>();
+/** Servers edited since the last save (dot in the server list). */
+const dirtyIds = new Set<string>();
+const testResults = new Map<string, { ok?: boolean; message: string; running?: boolean; ms?: number }>();
 
 const TYPE_LABELS: Record<ServerType, string> = {
   sftp: 'SFTP',
   ftp: 'FTP',
-  ftps: 'FTPS (explicit)',
+  ftps: 'FTPS',
   'ftps-implicit': 'FTPS (implicit)',
   webdav: 'WebDAV',
-  local: 'Local or mounted folder',
+  local: 'Local folder',
 };
-const TYPE_ICONS: Record<ServerType, string> = {
-  sftp: 'send',
-  ftp: 'send',
-  ftps: 'send',
-  'ftps-implicit': 'send',
-  webdav: 'globe',
-  local: 'device-desktop',
-};
-const DEFAULT_PORTS: Partial<Record<ServerType, number>> = { sftp: 22, ftp: 21, ftps: 21, 'ftps-implicit': 990 };
+type Family = 'sftp' | 'ftp' | 'webdav' | 'local';
+const FAMILIES: [Family, string, string][] = [
+  ['sftp', 'SFTP', 'SSH file transfer'],
+  ['ftp', 'FTP / FTPS', 'Plain or TLS'],
+  ['webdav', 'WebDAV', 'HTTP(S) server'],
+  ['local', 'Local', 'Mounted folder'],
+];
+const family = (t: ServerType): Family => (t.startsWith('ftp') ? 'ftp' : (t as Family));
+const isSecure = (t: ServerType) => t === 'sftp' || t.startsWith('ftps');
+const DEFAULT_PORTS: Partial<Record<ServerType, number>> = { sftp: 22, ftp: 21, ftps: 21, 'ftps-implicit': 990, webdav: undefined };
 const ENCODINGS = ['utf8', 'latin1', 'ascii', 'utf16le'];
+const isMac = navigator.platform.toLowerCase().includes('mac');
+const MOD = isMac ? '⌘' : 'Ctrl+';
 
 const post = (m: SettingsToHost) => vscode.postMessage(m);
 
 type DistributiveOmit<T, K extends PropertyKey> = T extends unknown ? Omit<T, K> : never;
 type RequestMessage = DistributiveOmit<Extract<SettingsToHost, { requestId: number }>, 'requestId'>;
 
-const request = (m: RequestMessage): Promise<Extract<SettingsToWebview, { type: 'result' }>> => {
+const request = (m: RequestMessage): Promise<Result> => {
   const requestId = ++requestSeq;
   return new Promise((resolve) => {
     pending.set(requestId, resolve);
@@ -70,10 +78,16 @@ const currentServer = (): UiServer | undefined => {
 const newId = (): string =>
   typeof crypto !== 'undefined' && 'randomUUID' in crypto ? crypto.randomUUID() : `${Date.now().toString(16)}-${Math.random().toString(16).slice(2, 10)}`;
 
+/** Records an edit. With a server: marks it in the list, shares connection edits of global servers, refreshes its header. */
 const markDirty = (server?: UiServer) => {
   dirty = true;
   status = undefined;
-  if (server?.scope === 'global') propagateGlobal(server);
+  if (server) {
+    dirtyIds.add(server.id);
+    if (server.scope === 'global') propagateGlobal(server);
+    updateRow(server);
+    if (currentServer() === server) refreshMeta(server);
+  }
   renderFooter();
 };
 
@@ -89,49 +103,137 @@ const propagateGlobal = (server: UiServer) => {
 
 const secretFor = (id: string): SecretChange => (secretChanges[id] ??= { savePassword: true, savePassphrase: true });
 
+/** "user@host:port", the folder of a local server, or a hint when nothing is set yet. */
+const subline = (s: UiServer): string => {
+  if (s.type === 'local') return s.rootPath || 'No folder chosen';
+  if (s.type === 'webdav') return s.host.replace(/^https?:\/\//, '') || 'No URL';
+  if (!s.host) return 'No host';
+  const port = s.port && s.port !== DEFAULT_PORTS[s.type] ? `:${s.port}` : '';
+  return `${s.username ? `${s.username}@` : ''}${s.host}${port}`;
+};
+
 // ---- Rendering helpers ------------------------------------------------------------------------------
 
 const root = document.getElementById('app')!;
 let sidebarEl: HTMLElement;
+let listEl: HTMLElement;
 let contentEl: HTMLElement;
 let footerEl: HTMLElement;
 
-/** PhpStorm-style row: label on the left, control on the right; hints are tooltips instead of extra lines. */
-const row = (label: string, control: Node, hint?: string, id?: string) =>
-  h('div', { class: 'form-row' }, h('label', { for: id, title: hint }, label), h('div', { class: 'control', title: hint }, control));
-
 let fieldSeq = 0;
+const nextId = (prefix: string) => `${prefix}${++fieldSeq}`;
+
+const SVG_NS = 'http://www.w3.org/2000/svg';
+/** Protocol glyphs drawn in the type tiles (24×24, stroked). */
+const GLYPHS: Record<Family, string> = {
+  sftp: 'M5.5 4h13A2.5 2.5 0 0 1 21 6.5v11a2.5 2.5 0 0 1-2.5 2.5h-13A2.5 2.5 0 0 1 3 17.5v-11A2.5 2.5 0 0 1 5.5 4zM7.5 10l2.5 2.5-2.5 2.5M12.5 15H16',
+  ftp: 'M7 20V4M3 8l4-4 4 4M17 4v16M13 16l4 4 4-4',
+  webdav: 'M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM3 12h18M12 3a14 14 0 0 1 0 18M12 3a14 14 0 0 0 0 18',
+  local: 'M3 7.5V18a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V9.5a2 2 0 0 0-2-2h-7L10 5H5a2 2 0 0 0-2 2.5z',
+};
+const glyph = (f: Family): SVGSVGElement => {
+  const svg = document.createElementNS(SVG_NS, 'svg');
+  svg.setAttribute('viewBox', '0 0 24 24');
+  svg.setAttribute('aria-hidden', 'true');
+  const path = document.createElementNS(SVG_NS, 'path');
+  path.setAttribute('d', GLYPHS[f]);
+  svg.append(path);
+  return svg;
+};
+
+/** Colored protocol tile; a lock badge marks encrypted protocols. */
+const typeTile = (t: ServerType, size: 'sm' | 'md' | 'lg' = 'sm') =>
+  h('span', { class: `tile tile-${size} fam-${family(t)}`, title: TYPE_LABELS[t] }, glyph(family(t)), isSecure(t) ? h('span', { class: 'lock' }, icon('lock')) : null);
+
 const textInput = (
   value: string | undefined,
   onChange: (v: string) => void,
-  opts: { placeholder?: string; type?: string; id?: string; width?: 'short' | 'long'; invalid?: (v: string) => string | undefined } = {},
+  opts: { placeholder?: string; type?: string; id?: string; mono?: boolean; invalid?: (v: string) => string | undefined; label?: string } = {},
 ) => {
   const input = h('input', {
     type: opts.type ?? 'text',
     value: value ?? '',
     placeholder: opts.placeholder,
     id: opts.id,
-    class: opts.width === 'short' ? 'short' : '',
+    class: opts.mono ? 'mono' : '',
     spellcheck: 'false',
     autocomplete: 'off',
+    'aria-label': opts.label,
   });
+  // Errors show once the field was edited (or for values that were already wrong), not on a fresh empty form.
+  let touched = !!value;
   const validate = () => {
     const err = opts.invalid?.(input.value);
-    input.classList.toggle('invalid', !!err);
-    input.title = err ?? '';
+    input.classList.toggle('invalid', !!err && touched);
+    input.setAttribute('aria-invalid', String(!!err && touched));
+    const msg = input.closest('.field')?.querySelector('.field-error');
+    if (msg) msg.textContent = touched ? (err ?? '') : '';
   };
   input.addEventListener('input', () => {
+    touched = true;
     onChange(input.value);
     validate();
   });
-  validate();
+  input.addEventListener('blur', validate);
+  queueMicrotask(validate);
   return input;
 };
 
+/** Label above the control, an error line and an optional hint below. */
+const field = (label: string, control: Node, opts: { hint?: string; id?: string; optional?: boolean; extra?: Node } = {}) =>
+  h(
+    'div',
+    { class: 'field' },
+    h('div', { class: 'field-label' }, h('label', { for: opts.id }, label, opts.optional ? h('span', { class: 'optional' }, ' (optional)') : null), opts.extra ?? null),
+    control,
+    h('div', { class: 'field-error', role: 'alert' }),
+    opts.hint ? h('div', { class: 'hint' }, opts.hint) : null,
+  );
+
+const card = (title: string | undefined, desc: string | undefined, ...children: (Node | null)[]) =>
+  h(
+    'section',
+    { class: 'card' },
+    title ? h('div', { class: 'card-head' }, h('h3', {}, title), desc ? h('p', {}, desc) : null) : null,
+    h('div', { class: 'card-body' }, ...children),
+  );
+
+/** Switch with a title and an optional hint; the whole row toggles it. */
+const toggle = (title: string, checked: boolean, onChange: (v: boolean) => void, hint?: string) => {
+  const input = h('input', { type: 'checkbox', role: 'switch', checked, on: { change: () => onChange(input.checked) } });
+  return h(
+    'label',
+    { class: 'switch-row' },
+    h('span', { class: 'txt' }, h('span', { class: 'switch-title' }, title), hint ? h('span', { class: 'hint' }, hint) : null),
+    h('span', { class: 'switch' }, input, h('span', { class: 'track', 'aria-hidden': 'true' })),
+  );
+};
+
 const checkbox = (label: string, checked: boolean, onChange: (v: boolean) => void, hint?: string) => {
-  const id = `cb${++fieldSeq}`;
+  const id = nextId('cb');
   const input = h('input', { type: 'checkbox', id, checked, on: { change: () => onChange(input.checked) } });
   return h('div', { class: 'checkbox-row', title: hint }, input, h('label', { for: id }, label));
+};
+
+/** Button group for a few exclusive choices; it updates its own highlight, callers re-render only if layout changes. */
+const segmented = <T extends string>(value: T, options: [T, string][], onChange: (v: T) => void, label: string) => {
+  let current = value;
+  const group = h('div', { class: 'seg', role: 'radiogroup', 'aria-label': label });
+  for (const [v, l] of options) {
+    const b = h('button', { class: v === value ? 'on' : '', role: 'radio', 'aria-checked': String(v === value) }, l);
+    b.addEventListener('click', (e) => {
+      e.preventDefault();
+      if (v === current) return;
+      current = v;
+      for (const other of group.querySelectorAll('button')) {
+        other.classList.toggle('on', other === b);
+        other.setAttribute('aria-checked', String(other === b));
+      }
+      onChange(v);
+    });
+    group.append(b);
+  }
+  return group;
 };
 
 const select = <T extends string>(value: T, options: [T, string][], onChange: (v: T) => void, id?: string) => {
@@ -139,123 +241,508 @@ const select = <T extends string>(value: T, options: [T, string][], onChange: (v
   return el;
 };
 
-const button = (label: string, onClick: () => void, opts: { primary?: boolean; icon?: string; disabled?: boolean; title?: string } = {}) =>
+const button = (label: string, onClick: () => void, opts: { primary?: boolean; icon?: string; disabled?: boolean; title?: string; cls?: string } = {}) =>
   h(
     'button',
-    { class: opts.primary ? 'button primary' : 'button', disabled: opts.disabled, title: opts.title, on: { click: (e) => (e.preventDefault(), onClick()) } },
+    {
+      class: `button ${opts.primary ? 'primary' : ''} ${opts.cls ?? ''}`,
+      disabled: opts.disabled,
+      title: opts.title,
+      on: { click: (e) => (e.preventDefault(), onClick()) },
+    },
     opts.icon ? icon(opts.icon) : null,
     label,
   );
 
-const withBrowse = (input: HTMLInputElement, onBrowse: () => void, title = 'Browse…') => h('div', { class: 'adorned' }, input, iconButton('folder-opened', title, onBrowse));
+const linkButton = (label: string, onClick: () => void) => h('button', { class: 'link-button', on: { click: (e) => (e.preventDefault(), onClick()) } }, label);
 
-// ---- Remote browser (modal) ----------------------------------------------------------------------
-
-const browseRemote = (server: UiServer, startPath: string): Promise<string | undefined> =>
-  new Promise((resolve) => {
-    let current = startPath || server.rootPath || '/';
-    const overlay = h('div', { class: 'modal-overlay' });
-    const list = h('ul', { class: 'remote-list', role: 'listbox' });
-    const pathInput = h('input', { type: 'text', value: current, spellcheck: 'false' });
-    const message = h('div', { class: 'modal-message' });
-    /** Folder highlighted with a single click; "Select" returns it, or the open folder when nothing is highlighted. */
-    let selected: string | undefined;
-    const close = (result?: string) => {
-      overlay.remove();
-      resolve(result);
-    };
-    const select = (li: HTMLElement, path: string | undefined) => {
-      for (const other of list.querySelectorAll('li.selected')) {
-        other.classList.remove('selected');
-        other.setAttribute('aria-selected', 'false');
-      }
-      li.classList.add('selected');
-      li.setAttribute('aria-selected', 'true');
-      li.focus();
-      li.scrollIntoView({ block: 'nearest' });
-      selected = path;
-      pathInput.value = path ?? current;
-    };
-    // Click selects, double-click / Enter opens, arrow keys move between folders.
-    const folderItem = (label: string, iconName: string, target: string, selectable: boolean): HTMLElement => {
-      const li: HTMLElement = h(
-        'li',
-        {
-          class: 'dir',
-          role: 'option',
-          'aria-selected': 'false',
-          tabindex: '0',
-          on: {
-            click: () => select(li, selectable ? target : undefined),
-            dblclick: () => void load(target),
-            keydown: (e) => {
-              const key = (e as KeyboardEvent).key;
-              if (key === 'Enter') return void load(target);
-              if (key !== 'ArrowDown' && key !== 'ArrowUp') return;
-              e.preventDefault();
-              const dirs = [...list.querySelectorAll<HTMLElement>('li.dir')];
-              dirs[dirs.indexOf(li) + (key === 'ArrowDown' ? 1 : -1)]?.click();
-            },
-          },
-        },
-        icon(iconName),
-        label,
-      );
-      return li;
-    };
-    const load = async (path: string) => {
-      message.textContent = 'Loading…';
-      list.replaceChildren();
-      selected = undefined;
-      const r = await request({ type: 'browseRemote', projectKey: activeKey, server, secret: secretChanges[server.id], path });
-      if (!r.ok) {
-        message.textContent = r.message ?? 'Cannot list directory.';
-        return;
-      }
-      current = r.path ?? path;
-      pathInput.value = current;
-      message.textContent = '';
-      const parent = current.replace(/\/+[^/]+\/?$/, '') || '/';
-      const items: HTMLElement[] = [];
-      if (current !== '/') items.push(folderItem('..', 'arrow-up', parent, false));
-      for (const e of r.entries ?? []) {
-        items.push(e.isDir ? folderItem(e.name, 'folder', `${current.replace(/\/$/, '')}/${e.name}`, true) : h('li', { class: 'file' }, icon('file'), e.name));
-      }
-      list.replaceChildren(...items);
-    };
-    pathInput.addEventListener('keydown', (e) => e.key === 'Enter' && void load(pathInput.value));
-    overlay.addEventListener('keydown', (e) => e.key === 'Escape' && (e.stopPropagation(), close()));
-    overlay.append(
-      h(
-        'div',
-        { class: 'modal', role: 'dialog', 'aria-label': 'Choose remote folder' },
-        h('div', { class: 'modal-title' }, `Choose folder on ${server.name || server.host}`),
-        h('div', { class: 'input-with-button' }, pathInput, iconButton('arrow-right', 'Go', () => void load(pathInput.value))),
-        list,
-        message,
-        h('div', { class: 'modal-buttons' }, button('Cancel', () => close()), button('Select', () => close(selected ?? current), { primary: true })),
-      ),
-    );
-    document.body.append(overlay);
-    pathInput.focus();
-    void load(current);
-  });
-
-const relativeToRoot = (server: UiServer, abs: string): string => {
-  const root = (server.rootPath || '/').replace(/\/$/, '');
-  if (!root) return abs;
-  if (abs === root) return '/';
-  return abs.startsWith(`${root}/`) ? abs.slice(root.length) : abs;
+const removeButton = (title: string, onClick: () => void, boxed = false) => {
+  const b = iconButton('trash', title, onClick);
+  b.classList.add('remove');
+  if (boxed) b.classList.add('remove-box');
+  return b;
 };
 
+// ---- Paths: suggestions while typing --------------------------------------------------------------
+
+type Listing = { entries: { name: string; isDir: boolean }[] } | { message: string };
+/** Where suggestions come from: `absolute` paths start with "/", otherwise they are relative to the project. */
+interface PathSource {
+  key: string;
+  absolute: boolean;
+  files: boolean;
+  list: (dir: string) => Promise<Listing>;
+}
+
+const listingCache = new Map<string, { at: number; value: Promise<Listing> }>();
+const cachedListing = (key: string, load: () => Promise<Listing>): Promise<Listing> => {
+  const hit = listingCache.get(key);
+  if (hit && Date.now() - hit.at < 20_000) return hit.value;
+  const value = load();
+  listingCache.set(key, { at: Date.now(), value });
+  // A failed or "not connected" answer is not kept, so the next keystroke asks again.
+  void value.then((v) => 'message' in v && listingCache.delete(key));
+  return value;
+};
+
+const isAbsolutePath = (v: string) => v.startsWith('/') || /^[A-Za-z]:[\\/]/.test(v);
+const joinPath = (dir: string, name: string) => (dir === '' ? name : dir.endsWith('/') ? `${dir}${name}` : `${dir}/${name}`);
+const splitPath = (v: string, absolute: boolean): { dir: string; prefix: string } => {
+  const norm = v.replace(/\\/g, '/');
+  const cut = norm.lastIndexOf('/');
+  if (absolute || isAbsolutePath(norm)) {
+    if (cut < 0) return { dir: '/', prefix: norm };
+    return { dir: cut === 0 ? '/' : norm.slice(0, cut), prefix: norm.slice(cut + 1) };
+  }
+  return { dir: cut < 0 ? '' : norm.slice(0, cut), prefix: norm.slice(cut + 1) };
+};
+/** Trims and drops trailing slashes ("/" stays "/"); absolute sources get a leading slash. */
+const cleanPath = (v: string, absolute: boolean): string => {
+  let p = v.trim().replace(/\\/g, '/');
+  if (!p) return '';
+  if (absolute && !isAbsolutePath(p)) p = `/${p}`;
+  if (!absolute) p = p.replace(/^\.\//, '');
+  return p.length > 1 ? p.replace(/\/+$/, '') || '/' : p;
+};
+
+const localSource = (files: boolean): PathSource => ({
+  key: `local:${activeKey}`,
+  absolute: false,
+  files,
+  list: (dir) =>
+    cachedListing(`local:${activeKey}:${dir}`, async () => {
+      const r = await request({ type: 'listDir', projectKey: activeKey, side: 'local', path: dir });
+      return r.ok ? { entries: r.entries ?? [] } : { message: r.message ?? 'Cannot read this folder.' };
+    }),
+});
+
+/** Folders on the server; `base` is prepended (mapping paths are relative to the root path). */
+const remoteSource = (s: UiServer, base: string, files: boolean): PathSource => ({
+  key: `remote:${s.id}:${base}`,
+  absolute: true,
+  files,
+  list: (dir) => {
+    const path = base && base !== '/' ? `${base.replace(/\/$/, '')}${dir === '/' ? '' : dir}` || '/' : dir;
+    return cachedListing(`remote:${s.id}:${path}`, async () => {
+      // A local server never prompts, so it may connect; others use the connection made by Test / Browse.
+      const r = await request({ type: 'listDir', projectKey: activeKey, side: 'remote', server: s, secret: secretChanges[s.id], path, connect: s.type === 'local' });
+      if (r.ok) return { entries: r.entries ?? [] };
+      return { message: r.code === 'notConnected' ? 'Server folders are suggested after Test connection or Browse.' : (r.message ?? 'Cannot list this folder.') };
+    });
+  },
+});
+
+const closeSuggest = () => document.querySelector('.suggest')?.remove();
+
+/**
+ * Suggests the folders (and files) under the path being typed: ↑↓ choose, Tab / Enter complete (a folder goes on to
+ * list its contents), Esc closes the list. The value is only completed; callers commit it as usual.
+ */
+const attachSuggest = (input: HTMLInputElement, source: PathSource) => {
+  let list: HTMLElement | undefined;
+  let items: { name: string; isDir: boolean }[] = [];
+  let at = 0;
+  let seq = 0;
+  let typed = 0;
+  const close = () => {
+    list?.remove();
+    list = undefined;
+    items = [];
+  };
+  const place = () => {
+    if (!list) return;
+    const box = (input.closest('.adorned, .path-item') ?? input).getBoundingClientRect();
+    list.style.left = `${box.left}px`;
+    list.style.top = `${box.bottom + 3}px`;
+    list.style.width = `${Math.max(box.width, 300)}px`;
+  };
+  const open = () => {
+    if (list) return list;
+    closeSuggest();
+    list = h('div', { class: 'suggest', role: 'listbox' });
+    list.addEventListener('mousedown', (e) => e.preventDefault()); // keep focus in the field
+    document.body.append(list);
+    place();
+    return list;
+  };
+  const showMessage = (text: string) => {
+    items = [];
+    open().replaceChildren(h('div', { class: 'suggest-note' }, text));
+  };
+  const show = async (typing = false) => {
+    const mine = ++seq;
+    const { dir, prefix } = splitPath(input.value, source.absolute);
+    const listing = await source.list(dir);
+    if (mine !== seq || document.activeElement !== input) return;
+    if ('message' in listing) return typing ? showMessage(listing.message) : close();
+    const lower = prefix.toLowerCase();
+    items = listing.entries.filter((e) => (e.isDir || source.files) && e.name.toLowerCase().startsWith(lower) && e.name !== prefix);
+    typed = prefix.length;
+    if (!items.length) {
+      if (!prefix) return close();
+      return showMessage(`Nothing in ${dir || 'the project'} starts with “${prefix}” — the path is kept as typed.`);
+    }
+    at = Math.max(0, Math.min(at, items.length - 1));
+    draw();
+  };
+  const draw = () => {
+    const el = open();
+    el.replaceChildren(
+      ...items.map((e, i) =>
+        h(
+          'div',
+          { class: `suggest-item ${i === at ? 'on' : ''}`, role: 'option', 'aria-selected': String(i === at), on: { click: () => accept(i) } },
+          icon(e.isDir ? 'folder' : 'file'),
+          h('span', { class: 'mono' }, h('b', {}, e.name.slice(0, typed)), e.name.slice(typed), e.isDir ? '/' : ''),
+        ),
+      ),
+      h('div', { class: 'suggest-note' }, 'Tab to complete · ↑↓ to choose · Esc to close'),
+    );
+    el.querySelector('.on')?.scrollIntoView({ block: 'nearest' });
+  };
+  const accept = (i: number) => {
+    const e = items[i];
+    if (!e) return;
+    const { dir } = splitPath(input.value, source.absolute);
+    input.value = joinPath(dir, e.name) + (e.isDir ? '/' : '');
+    input.dispatchEvent(new Event('input'));
+    at = 0;
+    if (e.isDir) void show(true);
+    else close();
+  };
+  input.addEventListener('focus', () => void show());
+  input.addEventListener('input', (e) => {
+    if (!e.isTrusted) return;
+    at = 0;
+    void show(true);
+  });
+  input.addEventListener('blur', close);
+  // Capture phase: runs before the field's own Enter / Escape handling.
+  input.addEventListener(
+    'keydown',
+    (e) => {
+      if (!list || (!items.length && e.key !== 'Escape')) return;
+      if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+        at = (at + (e.key === 'ArrowDown' ? 1 : -1) + items.length) % items.length;
+        draw();
+      } else if (e.key === 'Tab' || e.key === 'Enter') accept(at);
+      else if (e.key === 'Escape') close();
+      else return;
+      e.preventDefault();
+      e.stopImmediatePropagation();
+    },
+    true,
+  );
+};
+
+document.addEventListener('scroll', (e) => !(e.target as Element | null)?.closest?.('.suggest') && closeSuggest(), true);
+window.addEventListener('resize', closeSuggest);
+
+/** Path field: monospace input with suggestions and, optionally, a browse button inside its right edge. */
+const pathField = (
+  value: string,
+  onChange: (v: string) => void,
+  opts: { source?: PathSource; browse?: () => Promise<string | undefined>; browseTitle?: string; placeholder?: string; id?: string; invalid?: (v: string) => string | undefined; label?: string },
+) => {
+  const input = textInput(value, onChange, { placeholder: opts.placeholder, id: opts.id, mono: true, invalid: opts.invalid, label: opts.label });
+  if (opts.source) {
+    const source = opts.source;
+    attachSuggest(input, source);
+    input.addEventListener('change', () => {
+      const clean = cleanPath(input.value, source.absolute);
+      if (clean === input.value) return;
+      input.value = clean;
+      input.dispatchEvent(new Event('input'));
+    });
+  }
+  if (!opts.browse) return input;
+  const browse = opts.browse;
+  return h(
+    'div',
+    { class: 'adorned' },
+    input,
+    iconButton('folder-opened', opts.browseTitle ?? 'Browse…', async () => {
+      const picked = await browse();
+      if (picked === undefined) return;
+      input.value = picked;
+      input.dispatchEvent(new Event('input'));
+    }),
+  );
+};
+
+// ---- Folder pickers ------------------------------------------------------------------------------------
+
+const relativeToRoot = (server: UiServer, abs: string): string => {
+  const base = (server.rootPath || '/').replace(/\/$/, '');
+  if (!base) return abs;
+  if (abs === base) return '/';
+  return abs.startsWith(`${base}/`) ? abs.slice(base.length) : abs;
+};
+
+/** VS Code's own file dialog; `relative` returns project-relative paths where possible. */
 const browseLocal = async (current: string, folders = true, relative = true): Promise<string | undefined> => {
   const r = await request({ type: 'browseLocal', projectKey: activeKey, current, folders, relative });
   return r.ok ? r.path : undefined;
 };
 
-// ---- Sidebar ---------------------------------------------------------------------------------------
+const parentOf = (p: string) => (p === '/' ? '/' : p.slice(0, p.lastIndexOf('/')) || '/');
 
-const addServer = (type: ServerType) => {
+/**
+ * Folder tree of a server (▸ expands, click selects, double-click toggles, arrow keys move). Folders load on demand
+ * over the dialog's connection; the path field accepts a typed folder too.
+ */
+const pickRemoteFolder = (s: UiServer, start: string): Promise<string | undefined> =>
+  new Promise((resolve) => {
+    type TreeNode = { dirs?: string[]; error?: string; loading?: boolean };
+    const nodes = new Map<string, TreeNode>();
+    const open = new Set<string>(['/']);
+    let sel = cleanPath(start || s.rootPath || '/', true) || '/';
+    let visible: string[] = [];
+    const overlay = h('div', { class: 'modal-overlay' });
+    const close = (v?: string) => {
+      overlay.remove();
+      closeSuggest();
+      resolve(v);
+    };
+    const load = async (path: string) => {
+      const known = nodes.get(path);
+      if (known?.dirs || known?.loading) return;
+      nodes.set(path, { loading: true });
+      draw(false);
+      const r = await request({ type: 'listDir', projectKey: activeKey, side: 'remote', server: s, secret: secretChanges[s.id], path, connect: true });
+      nodes.set(path, r.ok ? { dirs: (r.entries ?? []).filter((e) => e.isDir).map((e) => e.name) } : { error: r.message ?? 'Cannot list this folder.' });
+      if (overlay.isConnected) draw(false);
+    };
+    const reveal = async (path: string) => {
+      const chain: string[] = [];
+      for (let p = path; ; p = parentOf(p)) {
+        chain.unshift(p);
+        if (p === '/') break;
+      }
+      for (const p of chain) {
+        open.add(p);
+        await load(p);
+      }
+    };
+    const toggleNode = (path: string) => {
+      if (open.has(path) && path !== '/') open.delete(path);
+      else {
+        open.add(path);
+        void load(path);
+      }
+      draw();
+    };
+    const pathInput = textInput(sel, () => undefined, { mono: true, label: 'Folder path' });
+    attachSuggest(pathInput, remoteSource(s, '', false));
+    pathInput.addEventListener('keydown', (e) => {
+      if (e.key !== 'Enter') return;
+      e.preventDefault();
+      const v = cleanPath(pathInput.value, true) || '/';
+      const parent = nodes.get(parentOf(v));
+      if (v === '/' || parent?.dirs?.includes(v.slice(v.lastIndexOf('/') + 1))) {
+        sel = v;
+        void reveal(v).then(() => draw());
+      } else close(v); // a typed folder that isn't listed (yet) is used as is
+    });
+    const tree = h('div', { class: 'tree', role: 'tree', tabindex: '0', 'aria-label': `Folders on ${s.name}` });
+    const chosen = h('span', { class: 'chosen' });
+    const row = (path: string, name: string, depth: number): HTMLElement[] => {
+      const node = nodes.get(path);
+      const isOpen = open.has(path);
+      const leaf = !!node?.dirs && node.dirs.length === 0;
+      visible.push(path);
+      const twist = h('span', { class: `twist ${isOpen ? 'open' : ''} ${leaf ? 'leaf' : ''}`, 'data-twist': '1' }, icon(node?.loading ? 'loading codicon-modifier-spin' : 'chevron-right'));
+      const el = h(
+        'div',
+        {
+          class: `node ${sel === path ? 'sel' : ''}`,
+          role: 'treeitem',
+          'aria-selected': String(sel === path),
+          'aria-expanded': leaf ? undefined : String(isOpen),
+          on: {
+            click: (e) => {
+              if ((e.target as Element).closest('[data-twist]') && !leaf) return toggleNode(path);
+              sel = path;
+              pathInput.value = path;
+              draw();
+            },
+            dblclick: () => !leaf && toggleNode(path),
+          },
+        },
+        twist,
+        icon(isOpen && !leaf ? 'folder-opened' : 'folder'),
+        h('span', { class: 'node-name' }, name),
+      );
+      el.style.paddingLeft = `${6 + depth * 16}px`;
+      const out: HTMLElement[] = [el];
+      if (isOpen) {
+        if (node?.error) {
+          const err = h('div', { class: 'node-note error' }, node.error);
+          err.style.paddingLeft = `${28 + (depth + 1) * 16}px`;
+          out.push(err);
+        }
+        for (const d of node?.dirs ?? []) out.push(...row(joinPath(path, d), d, depth + 1));
+      }
+      return out;
+    };
+    const draw = (focusTree = true) => {
+      visible = [];
+      tree.replaceChildren(...row('/', '/', 0));
+      chosen.replaceChildren('Selects ', h('span', { class: 'mono' }, sel));
+      tree.querySelector('.node.sel')?.scrollIntoView({ block: 'nearest' });
+      if (focusTree && document.activeElement !== pathInput) tree.focus();
+    };
+    tree.addEventListener('keydown', (e) => {
+      const i = visible.indexOf(sel);
+      const node = nodes.get(sel);
+      if (e.key === 'ArrowDown' && i < visible.length - 1) sel = visible[i + 1];
+      else if (e.key === 'ArrowUp' && i > 0) sel = visible[i - 1];
+      else if (e.key === 'ArrowRight') {
+        if (!open.has(sel)) return toggleNode(sel);
+        if (node?.dirs?.length) sel = joinPath(sel, node.dirs[0]);
+      } else if (e.key === 'ArrowLeft') {
+        if (open.has(sel) && sel !== '/') return toggleNode(sel);
+        sel = parentOf(sel);
+      } else if (e.key === 'Enter') return close(sel);
+      else return;
+      e.preventDefault();
+      pathInput.value = sel;
+      draw();
+    });
+    overlay.addEventListener('mousedown', (e) => e.target === overlay && close());
+    overlay.addEventListener('keydown', (e) => {
+      if (e.key !== 'Escape' || document.querySelector('.suggest')) return;
+      e.stopPropagation();
+      close();
+    });
+    overlay.append(
+      h(
+        'div',
+        { class: 'modal picker', role: 'dialog', 'aria-label': 'Choose folder' },
+        h('div', { class: 'modal-head' }, h('div', { class: 'modal-title' }, `Choose a folder on ${s.name || s.host}`), h('div', { class: 'hint' }, 'Expand folders with ▸, or type a path.')),
+        pathInput,
+        tree,
+        h('div', { class: 'modal-buttons' }, chosen, button('Cancel', () => close()), button('Select', () => close(cleanPath(pathInput.value, true) || sel), { primary: true })),
+      ),
+    );
+    document.body.append(overlay);
+    draw();
+    void reveal(sel).then(() => overlay.isConnected && draw());
+  });
+
+/** Picks a folder on the deployment side: the tree for real servers, VS Code's dialog for local / mounted folders. */
+const pickServerFolder = (s: UiServer, start: string) => (s.type === 'local' ? browseLocal(start, true, false) : pickRemoteFolder(s, start));
+
+// ---- Menus ---------------------------------------------------------------------------------------------------
+
+type MenuItem = { label: string; icon?: string; danger?: boolean; keys?: string; disabled?: boolean; run?: () => void } | 'separator';
+
+const closeMenus = () => {
+  document.querySelectorAll('.popup-menu').forEach((m) => m.remove());
+  document.querySelectorAll('.menu-target').forEach((r) => r.classList.remove('menu-target'));
+};
+
+// Pressing outside any menu closes them (one listener, so a stale handler can't close the next menu).
+document.addEventListener(
+  'mousedown',
+  (e) => {
+    if (!(e.target as Element | null)?.closest?.('.popup-menu')) closeMenus();
+  },
+  true,
+);
+
+const showMenu = (items: MenuItem[], x: number, y: number, restoreFocus?: HTMLElement): HTMLElement => {
+  closeMenus();
+  const menu = h('div', { class: 'popup-menu', role: 'menu' });
+  for (const item of items) {
+    if (item === 'separator') {
+      menu.append(h('div', { class: 'menu-separator', role: 'separator' }));
+      continue;
+    }
+    menu.append(
+      h(
+        'button',
+        {
+          role: 'menuitem',
+          class: item.danger ? 'danger' : '',
+          disabled: item.disabled,
+          on: {
+            click: (e) => {
+              e.stopPropagation();
+              closeMenus();
+              item.run?.();
+            },
+          },
+        },
+        h('span', { class: 'menu-icon' }, item.icon ? icon(item.icon) : null),
+        h('span', { class: 'menu-label' }, item.label),
+        item.keys ? h('span', { class: 'menu-keys' }, item.keys) : null,
+      ),
+    );
+  }
+  menu.addEventListener('keydown', (e) => {
+    const buttons = [...menu.querySelectorAll<HTMLButtonElement>('button:not(:disabled)')];
+    const i = buttons.indexOf(document.activeElement as HTMLButtonElement);
+    if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+      e.preventDefault();
+      buttons[(i + (e.key === 'ArrowDown' ? 1 : -1) + buttons.length) % buttons.length]?.focus();
+    } else if (e.key === 'Escape' || e.key === 'Tab') {
+      e.preventDefault();
+      e.stopPropagation();
+      closeMenus();
+      restoreFocus?.focus();
+    }
+  });
+  document.body.append(menu);
+  const r = menu.getBoundingClientRect();
+  menu.style.left = `${Math.max(4, Math.min(x, window.innerWidth - r.width - 4))}px`;
+  menu.style.top = `${Math.max(4, Math.min(y, window.innerHeight - r.height - 4))}px`;
+  (menu.querySelector('button:not(:disabled)') as HTMLElement | null)?.focus();
+  return menu;
+};
+
+const rowOf = (s: UiServer) => listEl?.querySelector<HTMLElement>(`.server[data-id="${CSS.escape(s.id)}"]`) ?? null;
+
+/** Actions on a server; right-click and the header's ⋯ open the same menu without changing the selection. */
+const serverMenu = (s: UiServer): MenuItem[] => {
+  const p = project();
+  return [
+    { label: 'Test connection', icon: 'plug', run: () => void runTest(s) },
+    { label: p?.defaultServer === s.id ? 'Unset default' : 'Use as default', icon: p?.defaultServer === s.id ? 'star-full' : 'star-empty', run: () => toggleDefault(s) },
+    'separator',
+    { label: 'Rename', icon: 'edit', keys: 'F2', run: () => startRename(s) },
+    { label: 'Duplicate', icon: 'copy', keys: `${MOD}D`, run: () => copyServer(s) },
+    { label: s.scope === 'project' ? 'Share with all projects' : 'Make visible only for this project', icon: s.scope === 'project' ? 'globe' : 'lock', run: () => setScope(s, s.scope === 'project' ? 'global' : 'project') },
+    'separator',
+    { label: 'Delete', icon: 'trash', keys: isMac ? '⌘⌫' : 'Delete', danger: true, run: () => removeServer(s) },
+  ];
+};
+
+const openServerMenu = (s: UiServer, x: number, y: number) => {
+  const row = rowOf(s);
+  showMenu(serverMenu(s), x, y, row ?? undefined);
+  row?.classList.add('menu-target');
+};
+
+// ---- Server actions ---------------------------------------------------------------------------------
+
+/** Adds a server to the other projects (connection shared, no mappings) or removes it from them. */
+const setScope = (s: UiServer, scope: 'project' | 'global') => {
+  s.scope = scope;
+  if (scope === 'project') {
+    for (const other of projects) if (other.key !== activeKey) other.servers = other.servers.filter((x) => x.id !== s.id);
+  } else {
+    for (const other of projects) {
+      if (other.key === activeKey || other.servers.some((x) => x.id === s.id)) continue;
+      other.servers.push({ ...JSON.parse(JSON.stringify(s)), mappings: [], excludedLocal: [], excludedRemote: [] });
+    }
+  }
+  markDirty(s);
+  if (currentServer() === s) renderContent();
+};
+
+/** New servers are shared with all projects (their mappings stay per project); "Visible only for this project" is off. */
+const addServer = (type: ServerType = 'sftp') => {
   const p = project();
   if (!p) return;
   const names = new Set(p.servers.map((s) => s.name));
@@ -265,7 +752,7 @@ const addServer = (type: ServerType) => {
     id: newId(),
     name,
     type,
-    scope: 'project',
+    scope: 'global',
     host: type === 'webdav' ? 'https://' : '',
     port: DEFAULT_PORTS[type],
     username: '',
@@ -280,121 +767,64 @@ const addServer = (type: ServerType) => {
   };
   p.servers.push(server);
   if (!p.defaultServer) p.defaultServer = server.id;
+  query = '';
   selection = { kind: 'server', id: server.id };
   tab = 'connection';
-  markDirty();
+  setScope(server, 'global');
   render();
+  rowOf(server)?.scrollIntoView({ block: 'nearest' });
   startRename(server);
 };
 
-/** Floating menu (toolbar "+" and the server list's context menu); items with `sub` open a submenu on hover. */
-type MenuItem = { label: string; icon?: string | (() => HTMLElement); selected?: boolean; keys?: string; disabled?: boolean; run?: () => void; sub?: MenuItem[] } | 'separator';
-
-const closeMenus = () => document.querySelectorAll('.popup-menu').forEach((m) => m.remove());
-
-// Pressing outside any menu closes them (one listener, so a stale handler can't close the next menu).
-document.addEventListener('mousedown', (e) => {
-  if (!(e.target as Element | null)?.closest?.('.popup-menu')) closeMenus();
-}, true);
-
-const showMenu = (items: MenuItem[], x: number, y: number, level = 0, minWidth = 0): HTMLElement => {
-  document.querySelectorAll('.popup-menu').forEach((m) => Number((m as HTMLElement).dataset.level) >= level && m.remove());
-  const menu = h('div', { class: 'popup-menu', role: 'menu', 'data-level': String(level) });
-  if (minWidth) menu.style.minWidth = `${minWidth}px`;
-  for (const item of items) {
-    if (item === 'separator') {
-      menu.append(h('div', { class: 'menu-separator', role: 'separator' }));
-      continue;
-    }
-    const el = h(
-      'button',
-      {
-        role: 'menuitem',
-        class: item.selected ? 'selected' : '',
-        disabled: item.disabled,
-        'aria-haspopup': item.sub ? 'menu' : undefined,
-        on: {
-          click: (e) => {
-            e.stopPropagation();
-            if (item.sub) return;
-            closeMenus();
-            item.run?.();
-          },
-          mouseenter: () => {
-            if (!item.sub) return void document.querySelectorAll('.popup-menu').forEach((m) => Number((m as HTMLElement).dataset.level) > level && m.remove());
-            const r = el.getBoundingClientRect();
-            showMenu(item.sub, r.right + 2, r.top - 4, level + 1);
-          },
-        },
-      },
-      h('span', { class: 'menu-icon' }, typeof item.icon === 'function' ? item.icon() : item.icon ? icon(item.icon) : null),
-      h('span', { class: 'menu-label' }, item.label),
-      item.sub ? icon('chevron-right') : item.keys ? h('span', { class: 'menu-keys' }, item.keys) : null,
-    );
-    menu.append(el);
-  }
-  document.body.append(menu);
-  const { innerWidth, innerHeight } = window;
-  const r = menu.getBoundingClientRect();
-  menu.style.left = `${Math.max(0, Math.min(x, innerWidth - r.width - 4))}px`;
-  menu.style.top = `${Math.max(0, Math.min(y, innerHeight - r.height - 4))}px`;
-  ((menu.querySelector('button.selected') ?? menu.querySelector('button:not(:disabled)')) as HTMLElement | null)?.focus();
-  return menu;
-};
-
-const addItems = (): MenuItem[] => [
-  ...(Object.keys(TYPE_LABELS) as ServerType[]).map((t): MenuItem => ({ label: TYPE_LABELS[t], icon: () => typeIcon(t), run: () => addServer(t) })),
-];
-
-const showAddMenu = (anchor: HTMLElement) => {
-  const rect = anchor.getBoundingClientRect();
-  showMenu(addItems(), rect.left, rect.bottom + 2);
-};
-
-const removeServer = () => {
+const removeServer = (s: UiServer) => {
   const p = project();
-  const s = currentServer();
-  if (!p || !s) return;
+  if (!p) return;
   const idx = p.servers.indexOf(s);
+  if (idx < 0) return;
   p.servers.splice(idx, 1);
   if (s.scope === 'global') for (const other of projects) other.servers = other.servers.filter((x) => x.id !== s.id);
   if (p.defaultServer === s.id) p.defaultServer = undefined;
   delete secretChanges[s.id];
-  const next = p.servers[Math.min(idx, p.servers.length - 1)];
-  selection = next ? { kind: 'server', id: next.id } : undefined;
+  dirtyIds.delete(s.id);
+  if (selection?.kind === 'server' && selection.id === s.id) {
+    const next = p.servers[Math.min(idx, p.servers.length - 1)];
+    selection = next ? { kind: 'server', id: next.id } : undefined;
+  }
   markDirty();
   render();
 };
 
-const copyServer = () => {
+const copyServer = (s: UiServer) => {
   const p = project();
-  const s = currentServer();
-  if (!p || !s) return;
+  if (!p) return;
   const copy: UiServer = JSON.parse(JSON.stringify(s));
   copy.id = newId();
-  copy.name = `Copy of ${s.name}`;
-  copy.scope = 'project';
+  const names = new Set(p.servers.map((x) => x.name));
+  let name = `${s.name} (copy)`;
+  for (let i = 2; names.has(name); i++) name = `${s.name} (copy ${i})`;
+  copy.name = name;
   copy.trustedCertificateFingerprint = undefined;
   p.servers.splice(p.servers.indexOf(s) + 1, 0, copy);
+  if (copy.scope === 'global') setScope(copy, 'global');
   selection = { kind: 'server', id: copy.id };
-  markDirty();
+  markDirty(copy);
   render();
+  startRename(copy);
 };
 
-const toggleDefault = () => {
+const toggleDefault = (s: UiServer) => {
   const p = project();
-  const s = currentServer();
-  if (!p || !s) return;
+  if (!p) return;
   p.defaultServer = p.defaultServer === s.id ? undefined : s.id;
-  markDirty();
-  renderSidebar();
+  markDirty(s);
+  if (currentServer() === s) renderHead();
 };
 
 /** Rename in place in the server list (PhpStorm: Rename… / Shift+F6). */
 const startRename = (s: UiServer) => {
-  const li = sidebarEl.querySelector(`li[data-id="${CSS.escape(s.id)}"]`);
-  const name = li?.querySelector('.name');
-  if (!li || !name) return;
+  const row = rowOf(s);
+  const name = row?.querySelector('.name');
+  if (!row || !name) return;
   const input = h('input', { type: 'text', class: 'rename', value: s.name, spellcheck: 'false', 'aria-label': 'Server name' });
   let done = false;
   const finish = (commit: boolean) => {
@@ -404,9 +834,10 @@ const startRename = (s: UiServer) => {
     if (commit && v && v !== s.name) {
       s.name = v;
       markDirty(s);
+      if (currentServer() === s) renderHead();
     }
-    renderSidebar();
-    (sidebarEl.querySelector('li.selected') as HTMLElement | null)?.focus();
+    renderList();
+    rowOf(s)?.focus();
   };
   input.addEventListener('keydown', (e) => {
     e.stopPropagation();
@@ -420,115 +851,178 @@ const startRename = (s: UiServer) => {
   input.select();
 };
 
-const serverMenu = (s: UiServer): MenuItem[] => [
-  { label: 'Add', icon: 'add', sub: addItems() },
-  { label: 'Delete', icon: 'remove', keys: '⌘⌫', run: removeServer },
-  { label: 'Duplicate', icon: 'copy', keys: '⌘D', run: copyServer },
-  { label: 'Rename', keys: '⇧F6', run: () => startRename(s) },
-  { label: project()?.defaultServer === s.id ? 'Unset Default' : 'Use as Default', run: toggleDefault },
-];
+const runTest = async (s: UiServer) => {
+  const started = Date.now();
+  testResults.set(s.id, { running: true, message: 'Connecting…' });
+  refreshTest(s);
+  const r = await request({ type: 'test', projectKey: activeKey, server: s, secret: secretChanges[s.id] });
+  testResults.set(s.id, { ok: r.ok, message: r.message ?? (r.ok ? 'Connected.' : 'Failed.'), ms: Date.now() - started });
+  // A working connection makes the server's folders available as suggestions.
+  for (const key of listingCache.keys()) if (key.startsWith(`remote:${s.id}:`)) listingCache.delete(key);
+  refreshTest(s);
+};
 
-/** PhpStorm-style protocol icon: colored arrow (lock badge for secure protocols), globe for WebDAV, monitor for local. */
-const typeIcon = (t: ServerType) =>
-  h('span', { class: `server-icon type-${t}` }, icon(TYPE_ICONS[t]), t === 'sftp' || t.startsWith('ftps') ? icon('lock') : null);
+const refreshTest = (s: UiServer) => {
+  updateRow(s);
+  if (currentServer() === s) renderTestPill(s);
+};
 
-const serverIcon = (s: UiServer) => typeIcon(s.type);
+// ---- Sidebar ---------------------------------------------------------------------------------------
 
-/** Type dropdown with protocol icons (a native <select> cannot show them). */
-const typeSelect = (value: ServerType, onChange: (t: ServerType) => void, id?: string) => {
-  const btn: HTMLButtonElement = h(
-    'button',
+const isSelected = (id: string) => selection?.kind === 'server' && selection.id === id;
+
+/** Marks the selection in the list in place, so the clicked row keeps its (natural) focus. */
+const applySelection = () => {
+  for (const row of listEl.querySelectorAll<HTMLElement>('.server')) {
+    const on = isSelected(row.dataset.id ?? '');
+    row.classList.toggle('selected', on);
+    row.setAttribute('aria-selected', String(on));
+    row.tabIndex = on ? 0 : -1;
+  }
+  sidebarEl.querySelector('.nav-item')?.classList.toggle('selected', selection?.kind === 'options');
+  const id = selection?.kind === 'server' ? selection.id : undefined;
+  for (const s of project()?.servers ?? []) if (testResults.has(s.id) || s.id === id) updateRow(s);
+};
+
+/**
+ * Shows a server without rebuilding the list: re-creating the clicked row (and focusing it from code) while VS Code
+ * moves focus into the webview made the next click get lost. Keyboard navigation moves focus explicitly.
+ */
+const selectServer = (id: string, focus = false) => {
+  const prev = selection?.kind === 'server' ? selection.id : undefined;
+  selection = { kind: 'server', id };
+  applySelection();
+  const old = prev && project()?.servers.find((s) => s.id === prev);
+  if (old) updateRow(old);
+  renderContent();
+  if (focus) listEl.querySelector<HTMLElement>('.server.selected')?.focus();
+};
+
+const rowStatus = (s: UiServer): Node => {
+  const t = testResults.get(s.id);
+  if (!t || (selection?.kind === 'server' && selection.id === s.id)) return document.createTextNode(subline(s));
+  if (t.running) return h('span', {}, 'Connecting…');
+  return t.ok ? h('span', { class: 'ok' }, `✓ Connected · ${t.ms} ms`) : h('span', { class: 'fail', title: t.message }, `✕ ${t.message}`);
+};
+
+const serverRow = (s: UiServer, visibleIds: string[]) => {
+  const p = project();
+  const selected = selection?.kind === 'server' && selection.id === s.id;
+  return h(
+    'div',
     {
-      id,
-      class: 'icon-select',
-      'aria-haspopup': 'menu',
+      class: `server ${selected ? 'selected' : ''}`,
+      role: 'option',
+      tabindex: selected || (!currentServer() && visibleIds[0] === s.id) ? '0' : '-1',
+      'data-id': s.id,
+      'aria-selected': String(selected),
+      title: `${TYPE_LABELS[s.type]} · ${subline(s)}`,
       on: {
-        click: (e) => {
+        click: () => !isSelected(s.id) && selectServer(s.id),
+        dblclick: () => startRename(s),
+        contextmenu: (e) => {
           e.preventDefault();
-          const r = btn.getBoundingClientRect();
-          showMenu(
-            (Object.keys(TYPE_LABELS) as ServerType[]).map((t): MenuItem => ({ label: TYPE_LABELS[t], icon: () => typeIcon(t), selected: t === value, run: () => t !== value && onChange(t) })),
-            r.left,
-            r.bottom + 2,
-            0,
-            r.width,
-          );
+          const me = e as MouseEvent;
+          openServerMenu(s, me.clientX, me.clientY);
         },
         keydown: (e) => {
-          if ((e as KeyboardEvent).key !== 'ArrowDown') return;
-          e.preventDefault();
-          btn.click();
+          const ke = e as KeyboardEvent;
+          if ((ke.target as HTMLElement).tagName === 'INPUT') return;
+          const mod = ke.metaKey || ke.ctrlKey;
+          const i = visibleIds.indexOf(s.id);
+          const next = ke.key === 'ArrowDown' ? visibleIds[i + 1] : ke.key === 'ArrowUp' ? visibleIds[i - 1] : undefined;
+          if (next) return void (ke.preventDefault(), selectServer(next, true));
+          if (ke.key === 'F2' || (ke.key === 'F6' && ke.shiftKey)) return void (ke.preventDefault(), startRename(s));
+          if (mod && ke.key === 'd') return void (ke.preventDefault(), copyServer(s));
+          if ((mod && ke.key === 'Backspace') || ke.key === 'Delete') return void (ke.preventDefault(), removeServer(s));
+          if (ke.key === 'ContextMenu' || (ke.shiftKey && ke.key === 'F10')) {
+            ke.preventDefault();
+            const r = (ke.currentTarget as HTMLElement).getBoundingClientRect();
+            openServerMenu(s, r.left + 24, r.bottom);
+          }
         },
       },
     },
-    typeIcon(value),
-    h('span', { class: 'icon-select-label' }, TYPE_LABELS[value]),
-    icon('chevron-down'),
+    typeTile(s.type),
+    h('span', { class: 'name' }, s.name || '(unnamed)', dirtyIds.has(s.id) ? h('span', { class: 'dirty-dot', title: 'Unsaved changes' }) : null),
+    p?.defaultServer === s.id ? h('span', { class: 'badge' }, 'Default') : h('span', {}),
+    h('span', { class: 'sub' }, rowStatus(s)),
   );
-  return btn;
 };
 
-const selectServer = (id: string) => {
-  selection = { kind: 'server', id };
-  render();
-  (sidebarEl.querySelector('li.selected') as HTMLElement | null)?.focus();
+/**
+ * Refreshes one row's contents in place. The row element itself stays: replacing it between mousedown and mouseup
+ * (an edit committed on blur) would swallow the click that caused the blur.
+ */
+const updateRow = (s: UiServer) => {
+  const row = rowOf(s);
+  if (!row) return renderList();
+  const fresh = serverRow(s, []);
+  row.title = fresh.title;
+  row.replaceChildren(...fresh.childNodes);
+};
+
+/** Server list only (the search field and footer stay, so typing in the search keeps focus). */
+const renderList = () => {
+  if (!listEl) return;
+  const p = project();
+  const servers = p?.servers ?? [];
+  const q = query.trim().toLowerCase();
+  const match = (s: UiServer) => !q || `${s.name} ${s.host} ${s.username ?? ''} ${s.rootPath}`.toLowerCase().includes(q);
+  const own = servers.filter((s) => s.scope === 'project' && match(s));
+  const shared = servers.filter((s) => s.scope === 'global' && match(s));
+  const visibleIds = [...own, ...shared].map((s) => s.id);
+  const scrollTop = listEl.scrollTop;
+  const groups: Node[] = [];
+  if (own.length) groups.push(h('div', { class: 'group-label' }, 'This project'), ...own.map((s) => serverRow(s, visibleIds)));
+  if (shared.length) groups.push(h('div', { class: 'group-label', title: 'Shared with all projects; mappings stay per project.' }, 'All projects'), ...shared.map((s) => serverRow(s, visibleIds)));
+  if (!servers.length) groups.push(h('div', { class: 'empty' }, 'No servers yet.'));
+  else if (!visibleIds.length) groups.push(h('div', { class: 'empty' }, 'No servers match.'));
+  listEl.replaceChildren(...groups);
+  listEl.scrollTop = scrollTop;
 };
 
 const renderSidebar = () => {
-  const p = project();
-  const servers = p?.servers ?? [];
-  const sel = currentServer();
-  const addBtn = iconButton('add', 'Add', () => showAddMenu(addBtn));
-  addBtn.classList.add('tb-add');
-  const removeBtn = iconButton('remove', 'Delete', removeServer, !sel);
-  removeBtn.classList.add('tb-remove');
-  const defaultBtn = iconButton(sel && p?.defaultServer === sel.id ? 'pass-filled' : 'pass', 'Use as Default', toggleDefault, !sel);
-  defaultBtn.classList.add('tb-default');
-  const toolbar = h('div', { class: 'toolbar' }, addBtn, removeBtn, defaultBtn);
-  const list = h(
-    'ul',
-    { class: 'server-list', role: 'listbox', 'aria-label': 'Servers' },
-    ...servers.map((s) =>
-      h(
-        'li',
-        {
-          class: `${selection?.kind === 'server' && selection.id === s.id ? 'selected' : ''} ${p?.defaultServer === s.id ? 'default' : ''}`,
-          role: 'option',
-          tabindex: '0',
-          'data-id': s.id,
-          'aria-selected': String(selection?.kind === 'server' && selection.id === s.id),
-          title: `${TYPE_LABELS[s.type]}${s.scope === 'global' ? ' · visible in all projects' : ''}${p?.defaultServer === s.id ? ' · default' : ''}`,
-          on: {
-            click: () => selection?.kind === 'server' && selection.id === s.id ? undefined : selectServer(s.id),
-            dblclick: () => startRename(s),
-            contextmenu: (e) => {
-              e.preventDefault();
-              if (!(selection?.kind === 'server' && selection.id === s.id)) selectServer(s.id);
-              const me = e as MouseEvent;
-              showMenu(serverMenu(s), me.clientX, me.clientY);
+  const projectPicker =
+    projects.length > 1
+      ? h(
+          'div',
+          { class: 'project-select' },
+          select(
+            activeKey,
+            projects.map((x) => [x.key, x.name]),
+            (v) => {
+              activeKey = v;
+              const first = project()?.servers[0];
+              selection = first ? { kind: 'server', id: first.id } : undefined;
+              render();
             },
-            keydown: (e) => {
-              const ke = e as KeyboardEvent;
-              const mod = ke.metaKey || ke.ctrlKey;
-              const i = servers.indexOf(s);
-              const next = ke.key === 'ArrowDown' ? servers[i + 1] : ke.key === 'ArrowUp' ? servers[i - 1] : undefined;
-              if (next) return void (ke.preventDefault(), selectServer(next.id));
-              if (ke.key === 'F2' || (ke.key === 'F6' && ke.shiftKey)) return void (ke.preventDefault(), startRename(s));
-              if (mod && ke.key === 'd') return void (ke.preventDefault(), copyServer());
-              if ((mod && ke.key === 'Backspace') || ke.key === 'Delete') return void (ke.preventDefault(), removeServer());
-              if (ke.key === 'ContextMenu' || (ke.shiftKey && ke.key === 'F10')) {
-                ke.preventDefault();
-                const r = (ke.currentTarget as HTMLElement).getBoundingClientRect();
-                showMenu(serverMenu(s), r.left + 24, r.bottom);
-              }
-            },
-          },
-        },
-        serverIcon(s),
-        h('span', { class: 'name' }, s.name || '(unnamed)'),
-      ),
-    ),
-  );
+            'project',
+          ),
+        )
+      : null;
+  const search = h('input', {
+    type: 'text',
+    value: query,
+    placeholder: 'Search servers',
+    'aria-label': 'Search servers',
+    spellcheck: 'false',
+    on: {
+      input: () => {
+        query = search.value;
+        renderList();
+      },
+      keydown: (e) => {
+        if ((e as KeyboardEvent).key === 'ArrowDown') (listEl.querySelector('.server') as HTMLElement | null)?.focus();
+        if ((e as KeyboardEvent).key === 'Escape' && search.value) {
+          e.stopPropagation();
+          search.value = query = '';
+          renderList();
+        }
+      },
+    },
+  });
+  listEl = h('div', { class: 'server-list', role: 'listbox', 'aria-label': 'Servers' });
   const options = h(
     'button',
     {
@@ -536,32 +1030,110 @@ const renderSidebar = () => {
       on: {
         click: () => {
           selection = { kind: 'options' };
-          render();
+          applySelection();
+          renderContent();
         },
       },
     },
     icon('settings-gear'),
     'Options',
   );
-  const projectPicker =
-    projects.length > 1
-      ? h(
-          'div',
-          { class: 'project-select' },
-          select(activeKey, projects.map((x) => [x.key, x.name]), (v) => {
-            activeKey = v;
-            const first = project()?.servers[0];
-            selection = first ? { kind: 'server', id: first.id } : undefined;
-            render();
-          }, 'project'),
-        )
-      : null;
   sidebarEl.replaceChildren(
-    toolbar,
     ...(projectPicker ? [projectPicker] : []),
-    servers.length ? list : h('div', { class: 'empty' }, 'No servers. Click + to add one.'),
-    h('div', { class: 'sidebar-footer' }, options),
+    h('div', { class: 'side-search' }, h('label', { class: 'search' }, icon('search'), search)),
+    listEl,
+    h('div', { class: 'side-foot' }, button('Add server', () => addServer(), { icon: 'add', cls: 'add-server' }), options),
   );
+  renderList();
+};
+
+// ---- Content header ------------------------------------------------------------------------------
+
+let headEl: HTMLElement | undefined;
+let metaEl: HTMLElement | undefined;
+let testPillEl: HTMLElement | undefined;
+
+const metaText = (s: UiServer) => `${subline(s)} · ${TYPE_LABELS[s.type]} · ${s.scope === 'project' ? 'This project only' : 'All projects'}`;
+
+const refreshMeta = (s: UiServer) => {
+  if (metaEl) metaEl.textContent = metaText(s);
+  const tile = headEl?.querySelector('.title-row > .tile');
+  tile?.replaceWith(typeTile(s.type, 'lg'));
+};
+
+const renderTestPill = (s: UiServer) => {
+  if (!testPillEl) return;
+  const t = testResults.get(s.id);
+  testPillEl.replaceChildren();
+  testPillEl.className = 'test-pill';
+  if (!t) return;
+  testPillEl.classList.add(t.running ? 'running' : t.ok ? 'ok' : 'fail');
+  testPillEl.title = t.message;
+  testPillEl.append(icon(t.running ? 'loading codicon-modifier-spin' : t.ok ? 'check' : 'error'), h('span', {}, t.running ? 'Connecting…' : t.ok ? `Connected · ${t.ms} ms` : t.message));
+};
+
+const renderHead = () => {
+  const s = currentServer();
+  const p = project();
+  if (!s || !p || !headEl) return;
+  const nameInput = h('input', {
+    type: 'text',
+    class: 'server-name',
+    value: s.name,
+    spellcheck: 'false',
+    'aria-label': 'Server name',
+    on: {
+      input: () => {
+        s.name = nameInput.value;
+        markDirty(s);
+      },
+      blur: () => {
+        if (nameInput.value.trim() !== nameInput.value) {
+          s.name = nameInput.value = nameInput.value.trim();
+          markDirty(s);
+        }
+      },
+      keydown: (e) => (e as KeyboardEvent).key === 'Enter' && nameInput.blur(),
+    },
+  });
+  metaEl = h('div', { class: 'server-meta' }, metaText(s));
+  testPillEl = h('span', { class: 'test-pill' });
+  const isDefault = p.defaultServer === s.id;
+  const star = iconButton(isDefault ? 'star-full' : 'star-empty', isDefault ? 'Default server (click to unset)' : 'Use as default server', () => toggleDefault(s));
+  star.classList.toggle('starred', isDefault);
+  const more = iconButton('ellipsis', 'More actions', () => {
+    const r = more.getBoundingClientRect();
+    openServerMenu(s, r.right - 230, r.bottom + 4);
+  });
+  const testing = testResults.get(s.id)?.running;
+  const counts: Record<Tab, number> = { connection: 0, mappings: s.mappings.length, excluded: s.excludedLocal.length + s.excludedRemote.length };
+  const tabs: [Tab, string][] = [
+    ['connection', 'Connection'],
+    ['mappings', 'Mappings'],
+    ['excluded', 'Excluded Paths'],
+  ];
+  headEl.replaceChildren(
+    h(
+      'div',
+      { class: 'title-row' },
+      typeTile(s.type, 'lg'),
+      h('div', { class: 'title-text' }, nameInput, metaEl),
+      h('div', { class: 'actions' }, testPillEl, button('Test connection', () => void runTest(s), { icon: 'plug', disabled: testing }), star, more),
+    ),
+    h(
+      'div',
+      { class: 'tabs', role: 'tablist' },
+      ...tabs.map(([t, label]) =>
+        h(
+          'button',
+          { role: 'tab', class: tab === t ? 'active' : '', 'aria-selected': String(tab === t), on: { click: () => ((tab = t), renderContent()) } },
+          label,
+          counts[t] ? h('span', { class: 'count' }, String(counts[t])) : null,
+        ),
+      ),
+    ),
+  );
+  renderTestPill(s);
 };
 
 // ---- Connection tab ----------------------------------------------------------------------------------
@@ -569,402 +1141,517 @@ const renderSidebar = () => {
 const secretField = (s: UiServer, kind: 'password' | 'passphrase') => {
   const has = kind === 'password' ? secrets[s.id]?.hasPassword : secrets[s.id]?.hasPassphrase;
   const change = secretChanges[s.id];
-  if (has && !change) {
-    // Saving with savePassword/savePassphrase false and no value forgets the stored secret.
-    const reset = h('a', { href: '#', class: 'link', on: { click: (e) => {
-      e.preventDefault();
-      const c = secretFor(s.id);
-      c[kind === 'password' ? 'savePassword' : 'savePassphrase'] = false;
-      markDirty();
-      renderContent();
-    } } }, 'Reset');
-    return h('div', { class: 'secret-saved' }, h('span', {}, `${kind === 'password' ? 'Password' : 'Passphrase'} saved permanently`), reset);
-  }
   const saveKey = kind === 'password' ? 'savePassword' : 'savePassphrase';
-  const input = textInput(change?.[kind] ?? '', (v) => {
-    secretFor(s.id)[kind] = v;
-    markDirty();
-  }, { type: 'password', placeholder: has ? 'Saved in system keychain' : kind === 'password' ? 'Asked on connect if empty' : 'Asked on connect if needed' });
-  const save = checkbox(`Save ${kind}`, change ? change[saveKey] : true, (v) => {
-    secretFor(s.id)[saveKey] = v;
-    markDirty();
-  });
-  return h('div', { class: 'secret-field' }, input, save);
-};
-
-const testArea = (s: UiServer) => {
-  const result = testResults.get(s.id);
-  const run = async () => {
-    testResults.set(s.id, { ok: false, message: 'Connecting…', running: true });
-    renderContent();
-    const r = await request({ type: 'test', projectKey: activeKey, server: s, secret: secretChanges[s.id] });
-    testResults.set(s.id, { ok: r.ok, message: r.message ?? (r.ok ? 'Connected.' : 'Failed.') });
-    renderContent();
-  };
-  return h(
-    'div',
-    { class: 'form-row' },
-    h('span', {}),
-    h(
-    'div',
-    { class: 'test-area' },
-    button('Test Connection', () => void run(), { disabled: result?.running }),
-    result ? h('span', { class: `test-result ${result.running ? 'running' : result.ok ? 'ok' : 'error'}` }, icon(result.running ? 'loading codicon-modifier-spin' : result.ok ? 'pass' : 'error'), result.message) : null,
-    ),
-  );
-};
-
-const rootPathRow = (s: UiServer) => {
-  const input = textInput(s.rootPath, (v) => ((s.rootPath = v), markDirty(s)), { id: 'root-path', placeholder: '/' });
-  const detect = async () => {
-    const r = await request({ type: 'detectRoot', projectKey: activeKey, server: s, secret: secretChanges[s.id] });
-    if (r.ok && r.path) {
-      s.rootPath = r.path;
-      input.value = r.path;
-      markDirty(s);
-    } else {
-      testResults.set(s.id, { ok: false, message: r.message ?? 'Cannot detect root path.' });
-      renderContent();
-    }
-  };
-  const browse = async () => {
-    const picked = await browseRemote(s, s.rootPath);
-    if (picked !== undefined) {
-      s.rootPath = picked;
-      input.value = picked;
-      markDirty(s);
-    }
-  };
-  return row(
-    'Root path:',
-    h(
+  const id = `secret-${kind}`;
+  if (has && !change) {
+    return h(
       'div',
-      { class: 'input-with-button' },
-      h('div', { class: 'adorned' }, input, iconButton('folder-opened', 'Browse server…', () => void browse())),
-      h('span', { class: 'help', title: 'All deployment paths (mappings, Remote Host) are relative to this folder.' }, icon('question')),
-      button('Autodetect', () => void detect()),
-    ),
-    undefined,
-    'root-path',
+      { class: 'secret-saved' },
+      icon('lock'),
+      h('span', {}, 'Saved in system keychain'),
+      linkButton('Change', () => {
+        secretFor(s.id);
+        renderBody();
+        (document.getElementById(id) as HTMLInputElement | null)?.focus();
+      }),
+      linkButton('Forget', () => {
+        // Saving with savePassword/savePassphrase false and no value forgets the stored secret.
+        secretFor(s.id)[saveKey] = false;
+        markDirty(s);
+        renderBody();
+      }),
+    );
+  }
+  const keeps = has && change?.[saveKey] !== false;
+  const input = textInput(
+    change?.[kind] ?? '',
+    (v) => {
+      secretFor(s.id)[kind] = v;
+      markDirty(s);
+    },
+    { type: 'password', id, placeholder: keeps ? 'Leave empty to keep the saved one' : kind === 'password' ? 'Asked on connect if left empty' : 'Asked on connect if needed' },
   );
+  const remember = checkbox('Remember in system keychain', change ? change[saveKey] : true, (v) => {
+    secretFor(s.id)[saveKey] = v;
+    markDirty(s);
+  });
+  return h('div', { class: 'secret-field' }, input, remember);
 };
 
 const portValidator = (v: string) => (v === '' || (/^\d+$/.test(v) && +v > 0 && +v < 65536) ? undefined : 'Port must be 1–65535');
+const urlValidator = (v: string) => (/^https?:\/\/.+/.test(v) ? undefined : 'Enter an http(s) URL');
 
-const renderConnection = (s: UiServer): HTMLElement => {
-  const rows: Node[] = [];
-  const changeType = (t: ServerType) => {
-    if (s.port === undefined || s.port === DEFAULT_PORTS[s.type]) s.port = DEFAULT_PORTS[t];
-    if (t === 'sftp' && !s.auth) s.auth = 'password';
-    if (t === 'webdav' && !s.webdavAuth) s.webdavAuth = 'basic';
-    s.type = t;
-    markDirty(s);
-    render();
-  };
-  rows.push(row('Type:', typeSelect(s.type, changeType, 'type'), undefined, 'type'));
+const changeType = (s: UiServer, t: ServerType) => {
+  if (s.port === undefined || s.port === DEFAULT_PORTS[s.type]) s.port = DEFAULT_PORTS[t];
+  if (t === 'sftp' && !s.auth) s.auth = 'password';
+  if (t === 'webdav') {
+    if (!s.webdavAuth) s.webdavAuth = 'basic';
+    if (!/^https?:\/\//.test(s.host)) s.host = s.host ? `https://${s.host}` : 'https://';
+  } else if (s.type === 'webdav') s.host = s.host.replace(/^https?:\/\//, '').replace(/\/.*$/, '');
+  if (t === 'local' && s.type !== 'local') s.rootPath = '';
+  if (t !== 'local' && s.type === 'local') s.rootPath = '/';
+  s.type = t;
+  markDirty(s);
+  renderContent();
+};
 
-  if (s.type === 'local') {
-    const folder = textInput(s.rootPath, (v) => ((s.rootPath = v), markDirty(s)), { id: 'folder', placeholder: '/path/to/mounted/folder' });
-    rows.push(
-      row(
-        'Folder:',
-        withBrowse(folder, async () => {
-          const p = await browseLocal(s.rootPath, true, false);
-          if (p) {
-            s.rootPath = p;
-            folder.value = p;
-            markDirty(s);
-          }
-        }),
-        'Deployment target directory reachable through the file system (local, network share, mounted volume).',
-        'folder',
+const serverCard = (s: UiServer) => {
+  const fam = family(s.type);
+  const types = h(
+    'div',
+    { class: 'type-grid', role: 'radiogroup', 'aria-label': 'Server type' },
+    ...FAMILIES.map(([f, title, desc]) =>
+      h(
+        'button',
+        {
+          class: `type-card ${fam === f ? 'on' : ''}`,
+          role: 'radio',
+          'aria-checked': String(fam === f),
+          on: { click: (e) => (e.preventDefault(), fam !== f && changeType(s, f)) },
+        },
+        typeTile(f === 'ftp' && fam === 'ftp' ? s.type : f, 'md'),
+        h('span', { class: 'type-title' }, title),
+        h('span', { class: 'type-desc' }, desc),
       ),
-      testArea(s),
+    ),
+  );
+  const rows: Node[] = [field('Type', types)];
+  if (fam === 'ftp') {
+    rows.push(
+      h(
+        'div',
+        { class: 'inline-field' },
+        h('span', { class: 'hint' }, 'Security:'),
+        segmented(
+          s.type,
+          [
+            ['ftp', 'None (plain FTP)'],
+            ['ftps', 'Explicit TLS (FTPS)'],
+            ['ftps-implicit', 'Implicit TLS'],
+          ],
+          (t) => changeType(s, t),
+          'FTP security',
+        ),
+      ),
+    );
+  }
+  if (s.type === 'local') {
+    rows.push(
+      field(
+        'Folder',
+        pathField(s.rootPath, (v) => ((s.rootPath = v), markDirty(s)), {
+          id: 'folder',
+          placeholder: '/path/to/mounted/folder',
+          browse: () => browseLocal(s.rootPath, true, false),
+          source: remoteSource(s, '', false),
+          invalid: (v) => (v.trim() ? undefined : 'Choose the target folder'),
+        }),
+        { id: 'folder', hint: 'Deployment target reachable through the file system (local disk, network share, mounted volume).' },
+      ),
     );
   } else if (s.type === 'webdav') {
     rows.push(
-      row(
-        'Server URL:',
-        textInput(s.host, (v) => ((s.host = v), markDirty(s)), { id: 'host', placeholder: 'https://cloud.example.com/remote.php/dav/files/me', invalid: (v) => (/^https?:\/\/.+/.test(v) ? undefined : 'Enter an http(s) URL') }),
-        undefined,
-        'host',
-      ),
-      row(
-        'Authentication:',
-        select(s.webdavAuth ?? 'basic', [['basic', 'Basic'], ['digest', 'Digest'], ['none', 'None']], (v) => {
-          s.webdavAuth = v;
-          markDirty(s);
-          render();
-        }),
-      ),
+      field('Server URL', textInput(s.host, (v) => ((s.host = v.trim()), markDirty(s)), { id: 'host', placeholder: 'https://cloud.example.com/remote.php/dav/files/me', invalid: urlValidator }), { id: 'host' }),
     );
-    if (s.webdavAuth !== 'none') {
-      rows.push(row('Username:', textInput(s.username, (v) => ((s.username = v), markDirty(s)), { id: 'username' }), undefined, 'username'), row('Password:', secretField(s, 'password')));
-    }
-    rows.push(testArea(s), rootPathRow(s));
   } else {
     rows.push(
-      row(
-        'Host:',
-        h(
-          'div',
-          { class: 'host-port' },
-          textInput(s.host, (v) => ((s.host = v.trim()), markDirty(s)), { id: 'host', placeholder: 'example.com', invalid: (v) => (v.trim() ? undefined : 'Host is required') }),
-          h('label', { for: 'port' }, 'Port:'),
-          textInput(s.port?.toString(), (v) => ((s.port = v ? Number(v) : undefined), markDirty(s)), { id: 'port', width: 'short', invalid: portValidator }),
-        ),
-        undefined,
-        'host',
+      h(
+        'div',
+        { class: 'host-row' },
+        field('Host', textInput(s.host, (v) => ((s.host = v.trim()), markDirty(s)), { id: 'host', placeholder: 'example.com', invalid: (v) => (v.trim() ? undefined : 'Host is required') }), { id: 'host' }),
+        field('Port', textInput(s.port?.toString(), (v) => ((s.port = v ? Number(v) : undefined), markDirty(s)), { id: 'port', placeholder: String(DEFAULT_PORTS[s.type] ?? ''), invalid: portValidator }), { id: 'port' }),
       ),
     );
-    if (s.type === 'sftp') {
-      rows.push(
-        row('Username:', textInput(s.username, (v) => ((s.username = v), markDirty(s)), { id: 'username' }), undefined, 'username'),
-        row(
-          'Authentication:',
-          select(
-            s.auth ?? 'password',
-            [
-              ['password', 'Password'],
-              ['key', 'Key pair (OpenSSH or PuTTY)'],
-              ['openssh', 'OpenSSH config and authentication agent'],
-              ['agent', 'Authentication agent'],
-            ],
-            (v) => {
-              s.auth = v;
-              markDirty(s);
-              render();
-            },
-          ),
-        ),
-      );
-      if (s.auth === 'password') rows.push(row('Password:', secretField(s, 'password')));
-      if (s.auth === 'key') {
-        const key = textInput(s.privateKeyPath, (v) => ((s.privateKeyPath = v), markDirty(s)), { id: 'key', placeholder: '~/.ssh/id_ed25519', invalid: (v) => (v.trim() ? undefined : 'Private key file is required') });
-        rows.push(
-          row(
-            'Private key file:',
-            withBrowse(key, async () => {
-              const p = await browseLocal(s.privateKeyPath ?? '', false, false);
-              if (p) {
-                s.privateKeyPath = p;
-                key.value = p;
-                markDirty(s);
-              }
-            }),
-            undefined,
-            'key',
-          ),
-          row('Passphrase:', secretField(s, 'passphrase')),
-        );
-      }
-      if (s.auth === 'openssh') {
-        rows.push(
-          row(
-            'SSH config host:',
-            textInput(s.sshConfigHost, (v) => ((s.sshConfigHost = v), markDirty(s)), { id: 'alias', placeholder: s.host || 'Host alias from ~/.ssh/config' }),
-            'HostName, User, Port, IdentityFile and ProxyJump are read from ~/.ssh/config. Leave empty to use the host above.',
-            'alias',
-          ),
-        );
-      }
-      rows.push(
-        row(
-          'Jump host:',
-          textInput(s.jumpHost, (v) => ((s.jumpHost = v), markDirty(s)), { id: 'jump', placeholder: 'user@bastion.example.com:22 (optional)' }),
-          'Connect through an SSH bastion (ProxyJump).',
-          'jump',
-        ),
-      );
-    } else {
-      const anonymous = s.username === 'anonymous';
-      rows.push(
-        row(
-          'Username:',
-          h(
-            'div',
-            { class: 'inline' },
-            textInput(s.username, (v) => ((s.username = v), markDirty(s)), { id: 'username' }),
-            checkbox('Login as anonymous', anonymous, (v) => {
-              s.username = v ? 'anonymous' : '';
-              markDirty(s);
-              render();
-            }),
-          ),
-          undefined,
-          'username',
-        ),
-      );
-      if (!anonymous) rows.push(row('Password:', secretField(s, 'password')));
-    }
-    rows.push(testArea(s), rootPathRow(s));
   }
+  return card('Server', undefined, ...rows);
+};
 
+const authCard = (s: UiServer) => {
+  if (s.type === 'local') return null;
+  const rows: Node[] = [];
+  const username = (placeholder = 'user') =>
+    field('Username', textInput(s.username, (v) => ((s.username = v), markDirty(s)), { id: 'username', placeholder }), { id: 'username' });
+  if (s.type === 'sftp') {
+    rows.push(
+      username(),
+      field(
+        'Method',
+        segmented(
+          s.auth ?? 'password',
+          [
+            ['password', 'Password'],
+            ['key', 'Key pair'],
+            ['openssh', 'OpenSSH config & agent'],
+            ['agent', 'Agent'],
+          ],
+          (v) => {
+            s.auth = v;
+            markDirty(s);
+            renderBody();
+          },
+          'Authentication method',
+        ),
+      ),
+    );
+    if (s.auth === 'key') {
+      rows.push(
+        h(
+          'div',
+          { class: 'two-col' },
+          field(
+            'Private key file',
+            pathField(s.privateKeyPath ?? '', (v) => ((s.privateKeyPath = v), markDirty(s)), {
+              id: 'key',
+              placeholder: '~/.ssh/id_ed25519',
+              browse: () => browseLocal(s.privateKeyPath ?? '', false, false),
+              invalid: (v) => (v.trim() ? undefined : 'Private key file is required'),
+            }),
+            { id: 'key', hint: 'OpenSSH or PuTTY format.' },
+          ),
+          field('Passphrase', secretField(s, 'passphrase'), { id: 'secret-passphrase' }),
+        ),
+      );
+    } else if (s.auth === 'openssh') {
+      rows.push(
+        field('SSH config host', textInput(s.sshConfigHost, (v) => ((s.sshConfigHost = v), markDirty(s)), { id: 'alias', placeholder: s.host || 'Host alias from ~/.ssh/config' }), {
+          id: 'alias',
+          optional: true,
+          hint: 'HostName, User, Port, IdentityFile and ProxyJump come from ~/.ssh/config; keys from the SSH agent. Empty: the host above.',
+        }),
+      );
+    } else if (s.auth === 'agent') {
+      rows.push(h('div', { class: 'hint' }, 'Keys are taken from the running SSH agent (SSH_AUTH_SOCK, or Pageant on Windows).'));
+    } else {
+      rows.push(field('Password', secretField(s, 'password'), { id: 'secret-password' }));
+    }
+  } else if (s.type === 'webdav') {
+    rows.push(
+      field(
+        'Method',
+        segmented(
+          s.webdavAuth ?? 'basic',
+          [
+            ['basic', 'Basic'],
+            ['digest', 'Digest'],
+            ['none', 'None'],
+          ],
+          (v) => {
+            s.webdavAuth = v;
+            markDirty(s);
+            renderBody();
+          },
+          'Authentication method',
+        ),
+      ),
+    );
+    if (s.webdavAuth !== 'none') rows.push(h('div', { class: 'two-col' }, username(), field('Password', secretField(s, 'password'), { id: 'secret-password' })));
+  } else {
+    const anonymous = s.username === 'anonymous';
+    rows.push(
+      toggle('Login as anonymous', anonymous, (v) => {
+        s.username = v ? 'anonymous' : '';
+        markDirty(s);
+        renderBody();
+      }),
+    );
+    if (!anonymous) rows.push(h('div', { class: 'two-col' }, username(), field('Password', secretField(s, 'password'), { id: 'secret-password' })));
+  }
+  return card('Authentication', undefined, ...rows);
+};
+
+const pathsCard = (s: UiServer) => {
+  const rows: Node[] = [];
+  if (s.type !== 'local') {
+    const rootInput = pathField(s.rootPath, (v) => ((s.rootPath = v), markDirty(s)), {
+      id: 'root-path',
+      placeholder: '/',
+      browse: () => pickRemoteFolder(s, s.rootPath),
+      browseTitle: 'Browse server…',
+      source: remoteSource(s, '', false),
+    });
+    const detect = async () => {
+      const r = await request({ type: 'detectRoot', projectKey: activeKey, server: s, secret: secretChanges[s.id] });
+      if (r.ok && r.path) {
+        s.rootPath = r.path;
+        const input = document.getElementById('root-path') as HTMLInputElement | null;
+        if (input) input.value = r.path;
+        markDirty(s);
+      } else {
+        testResults.set(s.id, { ok: false, message: r.message ?? 'Cannot detect the root path.' });
+        refreshTest(s);
+      }
+    };
+    rows.push(
+      field('Root path', h('div', { class: 'input-group' }, rootInput, button('Autodetect', () => void detect(), { icon: 'search', title: 'Use the login folder on the server' })), {
+        id: 'root-path',
+        hint: 'Mapping deployment paths and the Remote Host view are relative to this folder.',
+      }),
+    );
+  }
   rows.push(
-    row(
-      'Web server URL:',
-      textInput(s.webUrl, (v) => ((s.webUrl = v), markDirty(s)), { id: 'web-url', placeholder: 'https://example.com', invalid: (v) => (!v || /^https?:\/\/.+/.test(v) ? undefined : 'Enter an http(s) URL') }),
-      'Used for "Open in Browser" together with the web path of each mapping.',
-      'web-url',
+    field('Web server URL', textInput(s.webUrl, (v) => ((s.webUrl = v), markDirty(s)), { id: 'web-url', placeholder: 'https://example.com', invalid: (v) => (!v ? undefined : urlValidator(v)) }), {
+      id: 'web-url',
+      optional: true,
+      hint: 'Used by “Open in Browser” together with each mapping’s web path.',
+    }),
+  );
+  return card('Paths', undefined, ...rows);
+};
+
+const visibilityCard = (s: UiServer) =>
+  card(
+    undefined,
+    undefined,
+    toggle(
+      'Visible only for this project',
+      s.scope === 'project',
+      (v) => setScope(s, v ? 'project' : 'global'),
+      s.scope === 'project'
+        ? 'Stored in .vscode/iremote.json and listed only in this project.'
+        : 'Shared with all your projects; each project keeps its own mappings and excluded paths.',
     ),
   );
 
-  const advanced: Node[] = [];
-  if (s.type.startsWith('ftp')) {
-    advanced.push(
-      checkbox('Passive mode', s.passive !== false, (v) => ((s.passive = v), markDirty(s)), 'Off: active mode (PORT/EPRT) — the server connects back to this computer, which needs a reachable address (no NAT).'),
-      row('Encoding:', select((s.encoding ?? 'utf8') as string, ENCODINGS.map((e) => [e, e]), (v) => ((s.encoding = v === 'utf8' ? undefined : v), markDirty(s)))),
+const advancedCard = (s: UiServer) => {
+  const rows: Node[] = [];
+  const pairs: Node[] = [];
+  if (s.type === 'sftp') {
+    rows.push(
+      field('Jump host', textInput(s.jumpHost, (v) => ((s.jumpHost = v), markDirty(s)), { id: 'jump', mono: true, placeholder: 'user@bastion.example.com:22' }), {
+        id: 'jump',
+        optional: true,
+        hint: 'Connect through an SSH bastion first (ProxyJump).',
+      }),
+    );
+    pairs.push(
+      field('Keep-alive interval (s)', textInput(s.keepAliveSeconds?.toString(), (v) => ((s.keepAliveSeconds = v ? Number(v) : undefined), markDirty(s)), { id: 'keepalive', placeholder: '30' }), { id: 'keepalive' }),
     );
   }
+  if (s.type !== 'local') {
+    pairs.unshift(
+      field('Max. connections', textInput(s.maxConnections?.toString(), (v) => ((s.maxConnections = v ? Math.max(1, Number(v)) : undefined), markDirty(s)), { id: 'max-conn', placeholder: s.type === 'sftp' ? '2' : '4' }), {
+        id: 'max-conn',
+      }),
+    );
+  }
+  if (s.type.startsWith('ftp')) {
+    pairs.push(field('Encoding', select((s.encoding ?? 'utf8') as string, ENCODINGS.map((e) => [e, e]), (v) => ((s.encoding = v === 'utf8' ? undefined : v), markDirty(s)), 'encoding'), { id: 'encoding' }));
+  }
+  if (pairs.length) rows.push(h('div', { class: 'two-col' }, ...pairs));
+  if (s.type === 'sftp') {
+    rows.push(toggle('Allow shell commands for content comparison', !!s.allowShellCommands, (v) => ((s.allowShellCommands = v), markDirty(s)), 'Runs sha1sum on the server instead of downloading files to compare them.'));
+  }
+  if (s.type.startsWith('ftp')) {
+    rows.push(toggle('Passive mode', s.passive !== false, (v) => ((s.passive = v), markDirty(s)), 'Off: active mode (PORT/EPRT) — the server connects back to this computer, which needs a reachable address (no NAT).'));
+  }
   if (s.type === 'ftps' || s.type === 'ftps-implicit' || (s.type === 'webdav' && s.host.startsWith('https'))) {
-    advanced.push(
-      checkbox(
+    rows.push(
+      toggle(
         'Allow untrusted certificates (ask to accept)',
         !!s.allowUntrustedCertificate,
         (v) => ((s.allowUntrustedCertificate = v), markDirty(s)),
         s.trustedCertificateFingerprint ? `Accepted certificate: ${s.trustedCertificateFingerprint}` : 'Self-signed or mismatched certificates prompt for confirmation instead of failing.',
       ),
     );
-    if (s.trustedCertificateFingerprint) {
-      advanced.push(button('Forget accepted certificate', () => ((s.trustedCertificateFingerprint = undefined), markDirty(s), renderContent())));
-    }
+    if (s.trustedCertificateFingerprint) rows.push(h('div', {}, button('Forget accepted certificate', () => ((s.trustedCertificateFingerprint = undefined), markDirty(s), renderBody()))));
   }
-  if (s.type === 'sftp') {
-    advanced.push(
-      row('Keep-alive interval (s):', textInput(s.keepAliveSeconds?.toString(), (v) => ((s.keepAliveSeconds = v ? Number(v) : undefined), markDirty(s)), { width: 'short', placeholder: '30' })),
-      checkbox('Allow shell commands for content comparison (sha1sum)', !!s.allowShellCommands, (v) => ((s.allowShellCommands = v), markDirty(s))),
-    );
-  }
-  if (s.type !== 'local') {
-    advanced.push(
-      row('Max. connections:', textInput(s.maxConnections?.toString(), (v) => ((s.maxConnections = v ? Math.max(1, Number(v)) : undefined), markDirty(s)), { width: 'short', placeholder: s.type === 'sftp' ? '2' : '4' })),
-    );
-  }
-
-  return h(
-    'div',
-    { class: 'tab-body' },
-    h('div', { class: 'form' }, ...rows),
-    advanced.length ? h('details', { class: 'advanced' }, h('summary', {}, 'Advanced'), h('div', { class: 'form' }, ...advanced)) : null,
+  if (!rows.length) return null;
+  const summaryHint = s.type === 'sftp' ? 'jump host, keep-alive, connections' : s.type === 'local' ? '' : s.type === 'webdav' ? 'connections, certificates' : 'connections, encoding, passive mode';
+  const details = h(
+    'details',
+    { class: 'card advanced', open: advancedOpen },
+    h('summary', {}, icon('chevron-right'), h('span', { class: 'summary-title' }, 'Advanced'), summaryHint ? h('span', { class: 'hint' }, summaryHint) : null),
+    h('div', { class: 'card-body' }, ...rows),
   );
+  details.addEventListener('toggle', () => (advancedOpen = details.open));
+  return details;
 };
+
+const renderConnection = (s: UiServer): Node[] => [serverCard(s), authCard(s), pathsCard(s), visibilityCard(s), advancedCard(s)].filter((n): n is HTMLElement => !!n);
 
 // ---- Mappings tab ---------------------------------------------------------------------------------
 
-const renderMappings = (s: UiServer): HTMLElement => {
+const renderMappings = (s: UiServer): Node[] => {
   const p = project()!;
-  const rows = s.mappings.map((m, i) => {
-    const local = textInput(m.local, (v) => ((m.local = v), markDirty()), { placeholder: `${p.name} (project root)` });
-    const remote = textInput(m.remote, (v) => ((m.remote = v), markDirty()), { placeholder: '/', invalid: (v) => (v.trim() ? undefined : 'Deployment path is required') });
-    const web = textInput(m.web, (v) => ((m.web = v), markDirty()), { placeholder: '/' });
-    return h(
-      'tr',
-      {},
-      h('td', {}, withBrowse(local, async () => {
-        const picked = await browseLocal(m.local, true, true);
-        if (picked !== undefined) {
-          m.local = picked;
-          local.value = picked;
-          markDirty();
-        }
-      })),
-      h('td', {}, s.type === 'local' ? remote : withBrowse(remote, async () => {
-        const base = (s.rootPath || '/').replace(/\/$/, '');
-        const picked = await browseRemote(s, `${base}${m.remote.startsWith('/') ? '' : '/'}${m.remote}`);
-        if (picked !== undefined) {
-          m.remote = relativeToRoot(s, picked);
-          remote.value = m.remote;
-          markDirty();
-        }
-      }, 'Browse server…')),
-      h('td', {}, web),
-      h('td', { class: 'actions' }, iconButton('trash', 'Remove mapping', () => {
-        s.mappings.splice(i, 1);
-        markDirty();
-        renderContent();
-      })),
-    );
-  });
-  return h(
-    'div',
-    { class: 'tab-body' },
-    h('p', { class: 'description' }, 'Map local folders to deployment paths on the server. The longest matching local path wins.'),
+  const rows = s.mappings.map((m, i) =>
     h(
-      'table',
-      { class: 'grid' },
-      h('thead', {}, h('tr', {}, h('th', {}, 'Local path'), h('th', {}, `Deployment path (relative to ${s.rootPath || 'root'})`), h('th', {}, 'Web path'), h('th', {}, ''))),
-      h('tbody', {}, ...rows),
+      'div',
+      { class: 'mapping' },
+      field(
+        'Local path',
+        pathField(m.local, (v) => ((m.local = v), markDirty(s)), {
+          placeholder: `${p.name} (project root)`,
+          browse: () => browseLocal(m.local, true, true),
+          source: localSource(false),
+          label: 'Local path',
+        }),
+      ),
+      h('span', { class: 'arrow', 'aria-hidden': 'true' }, icon('arrow-right')),
+      field(
+        'Deployment path',
+        pathField(m.remote, (v) => ((m.remote = v), markDirty(s)), {
+          placeholder: '/',
+          browse:
+            s.type === 'local'
+              ? undefined
+              : async () => {
+                  const base = (s.rootPath || '/').replace(/\/$/, '');
+                  const picked = await pickRemoteFolder(s, `${base}${m.remote.startsWith('/') ? '' : '/'}${m.remote}`);
+                  return picked === undefined ? undefined : relativeToRoot(s, picked);
+                },
+          browseTitle: 'Browse server…',
+          source: remoteSource(s, s.rootPath || '/', false),
+          invalid: (v) => (v.trim() ? undefined : 'Deployment path is required'),
+          label: 'Deployment path',
+        }),
+        { extra: h('span', { class: 'hint', title: `Relative to the root path ${s.rootPath || '/'}` }, `in ${s.rootPath || 'root'}`) },
+      ),
+      field('Web path', textInput(m.web, (v) => ((m.web = v), markDirty(s)), { placeholder: '/', mono: true, label: 'Web path' })),
+      removeButton(
+        'Remove mapping',
+        () => {
+          s.mappings.splice(i, 1);
+          markDirty(s);
+          renderContent();
+        },
+        true,
+      ),
     ),
-    rows.length === 0 ? h('div', { class: 'empty' }, 'No mappings: files cannot be uploaded to this server.') : null,
-    h('div', { class: 'table-actions' }, button('Add mapping', () => {
-      s.mappings.push({ local: '', remote: '/', web: '/' });
-      markDirty();
-      renderContent();
-    }, { icon: 'add' })),
   );
+  return [
+    card(
+      'Path mappings',
+      'Where local folders are deployed on the server, and their URL. The longest matching local path wins.',
+      ...(rows.length ? rows : [h('div', { class: 'empty-box' }, 'No mappings — files of this project cannot be uploaded to this server.')]),
+      h(
+        'div',
+        { class: 'card-actions' },
+        button(
+          'Add mapping',
+          () => {
+            s.mappings.push({ local: '', remote: '/', web: '/' });
+            markDirty(s);
+            renderContent();
+            const inputs = contentEl.querySelectorAll<HTMLInputElement>('.mapping input');
+            inputs[inputs.length - 3]?.focus();
+          },
+          { icon: 'add' },
+        ),
+      ),
+    ),
+  ];
 };
 
 // ---- Excluded paths tab --------------------------------------------------------------------------
 
-const renderExcluded = (s: UiServer): HTMLElement => {
-  const list = (items: string[], kind: 'local' | 'remote') =>
-    h(
-      'ul',
-      { class: 'path-list' },
-      ...items.map((path, i) =>
-        h(
-          'li',
-          {},
-          icon(kind === 'local' ? 'file-directory' : 'cloud'),
-          textInput(path, (v) => ((items[i] = v), markDirty())),
-          iconButton('trash', 'Remove', () => {
-            items.splice(i, 1);
-            markDirty();
-            renderContent();
-          }),
-        ),
+const renderExcluded = (s: UiServer): Node[] => {
+  const section = (title: string, desc: string, items: string[], kind: 'local' | 'remote') => {
+    const absolute = kind === 'remote';
+    const source = kind === 'local' ? localSource(true) : remoteSource(s, '', true);
+    const pick = () => (kind === 'local' ? browseLocal('', true, true) : pickServerFolder(s, s.rootPath));
+    /** Adding a path that is already listed highlights the existing row instead. */
+    const add = (path: string) => {
+      const i = items.indexOf(path);
+      if (i >= 0) return flash(kind, i);
+      items.push(path);
+      markDirty(s);
+      renderContent();
+    };
+    const rows = items.map((path, i) => {
+      const input = textInput(path, () => undefined, { mono: true, placeholder: kind === 'local' ? 'path/in/project' : '/path/on/server', label: `${title} ${i + 1}` });
+      attachSuggest(input, source);
+      const commit = () => {
+        const v = cleanPath(input.value, absolute);
+        const dup = items.findIndex((x, j) => x === v && j !== i);
+        if (!v || dup >= 0) {
+          items.splice(i, 1);
+          markDirty(s);
+          renderContent();
+          if (dup >= 0) flash(kind, dup > i ? dup - 1 : dup);
+          return;
+        }
+        if (v !== items[i]) {
+          items[i] = v;
+          markDirty(s);
+        }
+        input.value = v;
+      };
+      input.addEventListener('keydown', (e) => {
+        if (e.key === 'Enter') input.blur();
+        if (e.key === 'Escape') {
+          e.stopPropagation();
+          input.value = items[i];
+          input.blur();
+        }
+      });
+      input.addEventListener('blur', commit);
+      return h(
+        'div',
+        { class: 'path-item', 'data-kind': kind, 'data-index': String(i) },
+        icon(kind === 'local' ? 'file-directory' : 'cloud'),
+        input,
+        iconButton('folder-opened', kind === 'local' ? 'Browse…' : 'Browse server…', async () => {
+          const picked = kind === 'local' ? await browseLocal(items[i], true, true) : await pickServerFolder(s, items[i] || s.rootPath);
+          if (!picked || picked === items[i]) return;
+          if (items.includes(picked)) return flash(kind, items.indexOf(picked));
+          items[i] = picked;
+          markDirty(s);
+          renderContent();
+        }),
+        removeButton('Remove', () => {
+          items.splice(i, 1);
+          markDirty(s);
+          renderContent();
+        }),
+      );
+    });
+    return card(
+      title,
+      desc,
+      rows.length ? h('div', { class: 'path-list' }, ...rows) : h('div', { class: 'empty-box' }, 'Nothing excluded.'),
+      h(
+        'div',
+        { class: 'card-actions' },
+        button(kind === 'local' ? 'Add local path…' : 'Add server path…', async () => {
+          const picked = await pick();
+          if (picked) add(picked);
+        }, { icon: 'add' }),
+        button('Type a path', () => {
+          items.push('');
+          renderContent();
+          const inputs = contentEl.querySelectorAll<HTMLInputElement>(`.path-item[data-kind="${kind}"] input`);
+          inputs[inputs.length - 1]?.focus();
+        }),
       ),
     );
-  const addLocal = async () => {
-    const p = await browseLocal('', true, true);
-    if (p) {
-      s.excludedLocal.push(p);
-      markDirty();
-      renderContent();
-    }
   };
-  const addRemote = async () => {
-    const p = s.type === 'local' ? await browseLocal(s.rootPath, true, false) : await browseRemote(s, s.rootPath);
-    if (p) {
-      s.excludedRemote.push(p);
-      markDirty();
-      renderContent();
-    }
-  };
-  return h(
-    'div',
-    { class: 'tab-body' },
-    h('p', { class: 'description' }, 'Excluded paths are never uploaded, downloaded or synchronized.'),
-    h('h3', {}, 'Local paths'),
-    list(s.excludedLocal, 'local'),
-    h('div', { class: 'table-actions' }, button('Add local path…', () => void addLocal(), { icon: 'add' }), button('Add as text', () => (s.excludedLocal.push(''), markDirty(), renderContent()))),
-    h('h3', {}, 'Deployment paths'),
-    list(s.excludedRemote, 'remote'),
-    h('div', { class: 'table-actions' }, button('Add deployment path…', () => void addRemote(), { icon: 'add' }), button('Add as text', () => (s.excludedRemote.push(''), markDirty(), renderContent()))),
-  );
+  return [
+    section('Local paths', 'Never uploaded, downloaded or synced.', s.excludedLocal, 'local'),
+    section('Deployment paths', 'Never downloaded, deleted or synced on the server.', s.excludedRemote, 'remote'),
+  ];
+};
+
+const flash = (kind: 'local' | 'remote', index: number) => {
+  const row = contentEl.querySelector<HTMLElement>(`.path-item[data-kind="${kind}"][data-index="${index}"]`);
+  if (!row) return;
+  row.classList.remove('flash');
+  void row.offsetWidth;
+  row.classList.add('flash');
+  row.scrollIntoView({ block: 'nearest' });
 };
 
 // ---- Options page ----------------------------------------------------------------------------------
 
-const renderOptions = (o: UiOptions): HTMLElement => {
+const renderOptions = (o: UiOptions): Node[] => {
   const permRow = (label: string, key: 'filePermissions' | 'folderPermissions', fallback: string) => {
     const enabled = o[key] !== '';
-    const input = textInput(o[key] || fallback, (v) => ((o[key] = v), markDirty()), { width: 'short', invalid: (v) => (/^[0-7]{3,4}$/.test(v) ? undefined : 'Octal mode, e.g. 644') });
+    const input = textInput(o[key] || fallback, (v) => ((o[key] = v), markDirty()), { mono: true, label, invalid: (v) => (/^[0-7]{3,4}$/.test(v) ? undefined : 'Octal mode, e.g. 644') });
     input.disabled = !enabled;
+    input.classList.add('perm');
     return h(
       'div',
-      { class: 'option-line' },
-      checkbox(label, enabled, (v) => {
+      { class: 'perm-row' },
+      toggle(label, enabled, (v) => {
         o[key] = v ? input.value || fallback : '';
         input.disabled = !v;
         markDirty();
@@ -972,115 +1659,132 @@ const renderOptions = (o: UiOptions): HTMLElement => {
       input,
     );
   };
-  const labeled = (label: string, control: HTMLElement, hint?: string) => {
-    const id = `opt${++fieldSeq}`;
-    control.id = id;
-    return h('div', { class: 'option-line', title: hint }, h('label', { for: id }, label), control);
-  };
-  const section = (title: string, ...children: Node[]) => h('section', { class: 'option-section' }, h('h3', {}, title), ...children);
-  const sub = (...children: Node[]) => h('div', { class: 'option-sub' }, ...children);
-  return h(
-    'div',
-    { class: 'options' },
-    section(
+  return [
+    card(
       'Upload',
-      labeled(
-        'Upload changed files automatically to the default server:',
-        select(o.autoUpload, [['always', 'Always'], ['onExplicitSave', 'On explicit save action (⌘S / Ctrl+S)'], ['never', 'Never']], (v) => ((o.autoUpload = v), markDirty())),
+      undefined,
+      field(
+        'Upload changed files automatically to the default server',
+        segmented(
+          o.autoUpload,
+          [
+            ['always', 'Always'],
+            ['onExplicitSave', `On explicit save (${MOD}S)`],
+            ['never', 'Never'],
+          ],
+          (v) => ((o.autoUpload = v), markDirty()),
+          'Automatic upload',
+        ),
       ),
-      sub(
-        checkbox('Skip external changes', o.skipExternalChanges, (v) => ((o.skipExternalChanges = v), markDirty()), 'Ignore files changed outside the editor (git checkout, build tools) when uploading automatically.'),
-        checkbox('Delete remote files when local are deleted', o.deleteRemoteOnLocalDelete, (v) => ((o.deleteRemoteOnLocalDelete = v), markDirty())),
-      ),
-      checkbox('Create empty directories', o.createEmptyDirectories, (v) => ((o.createEmptyDirectories = v), markDirty())),
-      checkbox('Preserve file timestamps', o.preserveTimestamps, (v) => ((o.preserveTimestamps = v), markDirty())),
-      checkbox('Overwrite up-to-date files', o.overwriteUpToDate, (v) => ((o.overwriteUpToDate = v), markDirty()), 'Upload and Download also transfer files unchanged since the last transfer; Sync offers them for upload.'),
-      checkbox('Delete target items when source ones do not exist', o.deleteMissingTargets, (v) => ((o.deleteMissingTargets = v), markDirty()), 'Uploading or downloading a folder also deletes files on the other side that no longer exist in it (excluded paths are kept; local files go to the trash).'),
-      checkbox('Prompt when overwriting or deleting local items', o.confirmLocalOverwrite, (v) => ((o.confirmLocalOverwrite = v), markDirty()), 'Ask before a download replaces a local file changed since the last transfer, or deletes local files.'),
-      checkbox('Use rsync for upload / download (SFTP)', o.useRsync, (v) => ((o.useRsync = v), markDirty(), renderContent()), 'Folder transfers to SFTP servers that log in with a key, agent or ~/.ssh/config run the system rsync over ssh. Other servers transfer normally.'),
-      ...(o.useRsync
-        ? [
-            labeled('rsync executable:', textInput(o.rsyncPath, (v) => ((o.rsyncPath = v.trim() || 'rsync'), markDirty()), { placeholder: 'rsync' })),
-            labeled('rsync options:', textInput(o.rsyncOptions, (v) => ((o.rsyncOptions = v), markDirty()), { placeholder: '-az' })),
-          ]
-        : []),
-      labeled(
-        'Warn when uploading over newer file:',
-        select(o.warnOnNewerRemote, [['timestampAndSize', 'Compare timestamp and size'], ['content', 'Compare content'], ['none', 'No']], (v) => ((o.warnOnNewerRemote = v), markDirty())),
-      ),
-      labeled(
-        'Parallel transfers:',
-        textInput(String(o.concurrency), (v) => ((o.concurrency = Math.min(16, Math.max(1, Number(v) || 1))), markDirty()), { width: 'short', invalid: (v) => (/^\d+$/.test(v) && +v >= 1 && +v <= 16 ? undefined : '1–16') }),
+      toggle('Skip external changes', o.skipExternalChanges, (v) => ((o.skipExternalChanges = v), markDirty()), 'Ignore files changed outside the editor (git checkout, build tools) when uploading automatically.'),
+      toggle('Delete remote files when local are deleted', o.deleteRemoteOnLocalDelete, (v) => ((o.deleteRemoteOnLocalDelete = v), markDirty())),
+      field(
+        'Warn when uploading over a newer file',
+        select(
+          o.warnOnNewerRemote,
+          [
+            ['timestampAndSize', 'Compare timestamp and size'],
+            ['content', 'Compare content'],
+            ['none', 'No'],
+          ],
+          (v) => ((o.warnOnNewerRemote = v), markDirty()),
+          'warn-newer',
+        ),
+        { id: 'warn-newer' },
       ),
     ),
-    section(
-      'Remote files',
-      checkbox('Notify about remote changes', o.notifyRemoteChanges, (v) => ((o.notifyRemoteChanges = v), markDirty()), 'When VS Code regains focus, check open files against the server and report changes made there.'),
-      checkbox('Confirm deleting remote files', o.confirmRemoteDelete, (v) => ((o.confirmRemoteDelete = v), markDirty())),
-    ),
-    section('Permissions', permRow('Override default permissions on files:', 'filePermissions', '644'), permRow('Override default permissions on folders:', 'folderPermissions', '755')),
-    section(
-      'Exclude',
+    card(
+      'Transfers',
+      undefined,
+      toggle('Overwrite up-to-date files', o.overwriteUpToDate, (v) => ((o.overwriteUpToDate = v), markDirty()), 'Upload and Download also transfer files unchanged since the last transfer; Sync offers them for upload.'),
+      toggle('Preserve file timestamps', o.preserveTimestamps, (v) => ((o.preserveTimestamps = v), markDirty())),
+      toggle('Create empty directories', o.createEmptyDirectories, (v) => ((o.createEmptyDirectories = v), markDirty())),
+      toggle('Delete target items when source ones do not exist', o.deleteMissingTargets, (v) => ((o.deleteMissingTargets = v), markDirty()), 'Uploading or downloading a folder also deletes files on the other side that no longer exist in it (excluded paths are kept; local files go to the trash).'),
+      toggle('Prompt when overwriting or deleting local items', o.confirmLocalOverwrite, (v) => ((o.confirmLocalOverwrite = v), markDirty()), 'Ask before a download replaces a local file changed since the last transfer, or deletes local files.'),
+      toggle('Use rsync for upload / download (SFTP)', o.useRsync, (v) => ((o.useRsync = v), markDirty(), renderContent()), 'Folder transfers to SFTP servers that log in with a key, agent or ~/.ssh/config run the system rsync over ssh. Other servers transfer normally.'),
+      o.useRsync
+        ? h(
+            'div',
+            { class: 'two-col' },
+            field('rsync executable', textInput(o.rsyncPath, (v) => ((o.rsyncPath = v.trim() || 'rsync'), markDirty()), { id: 'rsync-path', mono: true, placeholder: 'rsync' }), { id: 'rsync-path' }),
+            field('rsync options', textInput(o.rsyncOptions, (v) => ((o.rsyncOptions = v), markDirty()), { id: 'rsync-options', mono: true, placeholder: '-az' }), { id: 'rsync-options' }),
+          )
+        : null,
       h(
         'div',
-        { class: 'option-stack', title: 'Semicolon-separated names or wildcards, matched against every path segment.' },
-        h('label', { for: 'exclude-names' }, 'Exclude items by name:'),
-        textInput(o.excludeNames.join(';'), (v) => ((o.excludeNames = v.split(';').map((x) => x.trim()).filter(Boolean)), markDirty()), { id: 'exclude-names', placeholder: '.git;.idea;node_modules;*.log' }),
+        { class: 'two-col' },
+        field(
+          'Parallel transfers',
+          textInput(String(o.concurrency), (v) => ((o.concurrency = Math.min(16, Math.max(1, Number(v) || 1))), markDirty()), { id: 'concurrency', invalid: (v) => (/^\d+$/.test(v) && +v >= 1 && +v <= 16 ? undefined : '1–16') }),
+          { id: 'concurrency' },
+        ),
       ),
     ),
-  );
+    card(
+      'Remote files',
+      undefined,
+      toggle('Notify about remote changes', o.notifyRemoteChanges, (v) => ((o.notifyRemoteChanges = v), markDirty()), 'When VS Code regains focus, check open files against the server and report changes made there.'),
+      toggle('Confirm deleting remote files', o.confirmRemoteDelete, (v) => ((o.confirmRemoteDelete = v), markDirty())),
+    ),
+    card('Permissions', undefined, permRow('Override default permissions on files', 'filePermissions', '644'), permRow('Override default permissions on folders', 'folderPermissions', '755')),
+    card(
+      'Exclude',
+      undefined,
+      field(
+        'Exclude items by name',
+        textInput(o.excludeNames.join(';'), (v) => ((o.excludeNames = v.split(';').map((x) => x.trim()).filter(Boolean)), markDirty()), { id: 'exclude-names', mono: true, placeholder: '.git;.idea;node_modules;*.log' }),
+        { id: 'exclude-names', hint: 'Semicolon-separated names or wildcards, matched against every path segment.' },
+      ),
+    ),
+  ];
 };
 
 // ---- Content -------------------------------------------------------------------------------------------
 
+let bodyEl: HTMLElement | undefined;
+let lastView = '';
+
+const renderBody = () => {
+  const s = currentServer();
+  if (!s || !bodyEl) return;
+  const view = `${s.id}:${tab}`;
+  const scrollTop = view === lastView ? bodyEl.scrollTop : 0;
+  lastView = view;
+  closeSuggest();
+  bodyEl.replaceChildren(...(tab === 'connection' ? renderConnection(s) : tab === 'mappings' ? renderMappings(s) : renderExcluded(s)));
+  bodyEl.scrollTop = scrollTop;
+};
+
 const renderContent = () => {
   const p = project();
+  closeSuggest();
   if (!p) {
     contentEl.replaceChildren(h('div', { class: 'placeholder' }, icon('folder'), h('p', {}, 'Open a folder or workspace to configure deployment.')));
     return;
   }
   if (selection?.kind === 'options') {
-    contentEl.replaceChildren(h('div', { class: 'page-header' }, h('h2', {}, 'Options')), h('div', { class: 'tab-scroll' }, renderOptions(p.options)));
+    const gear = h('span', { class: 'tile tile-lg fam-options' }, icon('settings-gear'));
+    bodyEl = undefined;
+    lastView = 'options';
+    contentEl.replaceChildren(
+      h('div', { class: 'page-head' }, h('div', { class: 'title-row' }, gear, h('div', { class: 'title-text' }, h('h2', {}, 'Options'), h('div', { class: 'server-meta' }, `Apply to all servers of ${p.name}`)))),
+      h('div', { class: 'scroll' }, ...renderOptions(p.options)),
+    );
     return;
   }
   const s = currentServer();
   if (!s) {
+    bodyEl = undefined;
     contentEl.replaceChildren(
-      h(
-        'div',
-        { class: 'placeholder' },
-        icon('server-environment'),
-        h('p', {}, 'Add a server with +.'),
-      ),
+      h('div', { class: 'placeholder' }, icon('server-environment'), h('p', {}, 'No server selected.'), button('Add server', () => addServer(), { icon: 'add', primary: true })),
     );
     return;
   }
-  const scrollTop = contentEl.scrollTop;
-  const visibility = checkbox('Visible only for this project', s.scope === 'project', (v) => {
-    if (v) {
-      s.scope = 'project';
-      for (const other of projects) if (other.key !== activeKey) other.servers = other.servers.filter((x) => x.id !== s.id);
-    } else {
-      s.scope = 'global';
-      for (const other of projects) {
-        if (other.key === activeKey || other.servers.some((x) => x.id === s.id)) continue;
-        other.servers.push({ ...JSON.parse(JSON.stringify(s)), mappings: [], excludedLocal: [], excludedRemote: [] });
-      }
-    }
-    markDirty();
-    renderSidebar();
-  }, 'When unchecked, the connection is shared with all projects; mappings stay per project.');
-  const tabs: [Tab, string][] = [['connection', 'Connection'], ['mappings', 'Mappings'], ['excluded', 'Excluded Paths']];
-  const tabBar = h(
-    'div',
-    { class: 'tabs', role: 'tablist' },
-    ...tabs.map(([t, label]) =>
-      h('button', { role: 'tab', class: tab === t ? 'active' : '', 'aria-selected': String(tab === t), on: { click: () => ((tab = t), renderContent()) } }, label),
-    ),
-  );
-  const body = tab === 'connection' ? renderConnection(s) : tab === 'mappings' ? renderMappings(s) : renderExcluded(s);
-  contentEl.replaceChildren(tabBar, h('div', { class: 'tab-scroll' }, tab === 'connection' ? h('div', { class: 'visibility' }, visibility) : null, body));
-  contentEl.scrollTop = scrollTop;
+  headEl = h('div', { class: 'page-head' });
+  bodyEl = h('div', { class: 'scroll' });
+  contentEl.replaceChildren(headEl, bodyEl);
+  renderHead();
+  renderBody();
 };
 
 // ---- Footer / save ------------------------------------------------------------------------------------
@@ -1109,7 +1813,12 @@ const validate = (): { message: string; serverId?: string; tab?: Tab } | undefin
 };
 
 const save = (close: boolean) => {
-  for (const p of projects) for (const s of p.servers) for (const m of s.mappings) m.local = m.local.trim();
+  for (const p of projects)
+    for (const s of p.servers) {
+      for (const m of s.mappings) m.local = m.local.trim();
+      s.excludedLocal = s.excludedLocal.map((x) => x.trim()).filter(Boolean);
+      s.excludedRemote = s.excludedRemote.map((x) => x.trim()).filter(Boolean);
+    }
   const problem = validate();
   if (problem) {
     status = { kind: 'error', text: problem.message };
@@ -1134,11 +1843,25 @@ const renderFooter = () => {
     ? h('div', { class: `status ${status.kind}` }, icon(status.kind === 'error' ? 'error' : status.kind === 'ok' ? 'check' : 'info'), status.text)
     : problems.length
       ? h('div', { class: 'status error', title: problems.join('\n') }, icon('warning'), `${problems.length} configuration problem(s): ${problems[0]}`)
-      : h('div', { class: 'status' }, dirty ? 'Unsaved changes' : '');
-  footerEl.replaceChildren(
-    h('div', { class: 'footer-left' }, statusEl),
-    h('div', { class: 'footer-right' }, button('Cancel', () => post({ type: 'cancel' })), button('OK', () => save(true), { primary: true, title: '⌘S applies without closing' })),
-  );
+      : dirty
+        ? h('div', { class: 'status' }, h('span', { class: 'dirty-dot' }), 'Unsaved changes')
+        : h('div', { class: 'status' });
+  // The buttons stay in place: an edit committed on blur re-renders the footer between mousedown and mouseup.
+  if (!footerEl.querySelector('.footer-right')) {
+    footerEl.replaceChildren(
+      h('div', { class: 'footer-left' }),
+      h(
+        'div',
+        { class: 'footer-right' },
+        button('Cancel', () => post({ type: 'cancel' })),
+        button('Apply', () => save(false), { title: `Save without closing (${MOD}S)`, cls: 'apply' }),
+        button('OK', () => save(true), { primary: true, title: `Save and close (${MOD}Enter)` }),
+      ),
+    );
+  }
+  footerEl.querySelector('.footer-left')?.replaceChildren(statusEl);
+  const apply = footerEl.querySelector<HTMLButtonElement>('.apply');
+  if (apply) apply.disabled = !dirty;
 };
 
 const render = () => {
@@ -1163,6 +1886,8 @@ window.addEventListener('message', (event: MessageEvent<SettingsToWebview>) => {
       secretChanges = {};
       problems = m.problems;
       dirty = false;
+      dirtyIds.clear();
+      listingCache.clear();
       const p = project();
       const wanted = m.selectedServer && p?.servers.find((s) => s.id === m.selectedServer);
       const prev = selection;
@@ -1174,8 +1899,10 @@ window.addEventListener('message', (event: MessageEvent<SettingsToWebview>) => {
     case 'saved':
       if (m.ok) {
         dirty = false;
+        dirtyIds.clear();
         status = { kind: 'ok', text: 'Settings saved.' };
         problems = m.problems ?? problems;
+        renderList();
       } else {
         status = { kind: 'error', text: m.message ?? 'Saving failed.' };
       }
@@ -1190,16 +1917,24 @@ window.addEventListener('message', (event: MessageEvent<SettingsToWebview>) => {
 
 document.addEventListener('keydown', (e) => {
   // Escape first closes an open menu; stopping it here keeps VS Code from closing the whole popup.
-  if (e.key === 'Escape' && document.querySelector('.popup-menu')) {
+  if (e.key === 'Escape' && (document.querySelector('.popup-menu') || document.querySelector('.suggest'))) {
     e.stopPropagation();
     e.preventDefault();
-    closeMenus();
-    (sidebarEl.querySelector('li.selected') as HTMLElement | null)?.focus();
+    closeSuggest();
+    if (document.querySelector('.popup-menu')) {
+      closeMenus();
+      (listEl.querySelector('.server.selected') as HTMLElement | null)?.focus();
+    }
     return;
   }
-  if ((e.ctrlKey || e.metaKey) && e.key === 's') {
+  const mod = e.ctrlKey || e.metaKey;
+  if (mod && e.key === 's') {
     e.preventDefault();
     save(false);
+  } else if (mod && e.key === 'Enter') {
+    e.preventDefault();
+    (document.activeElement as HTMLElement | null)?.blur?.();
+    save(true);
   }
 });
 

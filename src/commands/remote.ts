@@ -21,7 +21,7 @@ export const registerRemoteCommands = (s: Services): vscode.Disposable[] => {
 
   /** Context-menu commands receive (clicked, selection); fall back to the tree selection for keybindings. */
   const selection = (node?: RemoteNode, nodes?: RemoteNode[]): PathNode[] => {
-    const list = nodes?.length ? nodes : node ? [node] : [...tree.treeView.selection];
+    const list = nodes?.length ? nodes : node ? [node] : [...tree.selection];
     return list.filter((n): n is PathNode => n.kind !== 'error');
   };
 
@@ -76,6 +76,7 @@ export const registerRemoteCommands = (s: Services): vscode.Disposable[] => {
     clipboard = value;
     const filled = !!value && (value.op === 'local' ? value.files.length : value.items.length) > 0;
     void vscode.commands.executeCommand('setContext', 'iremote.remoteClipboard', filled);
+    tree.setClipboard(filled);
   };
 
   /** Clipboard text that lists only existing absolute local paths (Explorer "Copy Path", a terminal, …), as URIs. */
@@ -170,9 +171,8 @@ export const registerRemoteCommands = (s: Services): vscode.Disposable[] => {
     // The ▾ on the server row in Remote Host: PhpStorm's server dropdown, as far as a tree view allows.
     vscode.commands.registerCommand('iremote.remote.switchServerInline', () => vscode.commands.executeCommand('iremote.remote.switchServer')),
     vscode.commands.registerCommand('iremote.remote.refresh', (node?: RemoteNode) => tree.refresh(node && node.kind !== 'error' ? node : undefined)),
-    vscode.commands.registerCommand('iremote.remote.collapseAll', () =>
-      vscode.commands.executeCommand('workbench.actions.treeView.iremote.remoteHost.collapseAll'),
-    ),
+    vscode.commands.registerCommand('iremote.remote.collapseAll', () => tree.collapseAll()),
+    vscode.commands.registerCommand('iremote.remote.selectOpened', guarded('Select opened file', () => tree.revealActiveEditor())),
 
     // PhpStorm's Show Size / Show Date / Show Permissions view options. VS Code menus cannot show a check mark for an
     // extension command, so each option has an "on" twin (titled with ✓) that the "…" menu shows while it is enabled.
@@ -216,7 +216,8 @@ export const registerRemoteCommands = (s: Services): vscode.Disposable[] => {
         const [n] = selection(node);
         if (!n) return;
         const dir = n.kind === 'server' || isDirStat(n.stat) ? nodePath(n) : posix.dirname(n.path);
-        const name = await vscode.window.showInputBox({ prompt: `New file in ${dir}`, validateInput: validName });
+        const inline = await tree.editName('newFile', dir);
+        const name = inline !== null ? inline : await vscode.window.showInputBox({ prompt: `New file in ${dir}`, validateInput: validName });
         if (!name) return;
         const uri = remoteUri(n.server.id, posix.join(dir, name));
         const parentDir = posix.dirname(uri.path);
@@ -233,7 +234,8 @@ export const registerRemoteCommands = (s: Services): vscode.Disposable[] => {
         const [n] = selection(node);
         if (!n) return;
         const dir = n.kind === 'server' || isDirStat(n.stat) ? nodePath(n) : posix.dirname(n.path);
-        const name = await vscode.window.showInputBox({ prompt: `New folder in ${dir}`, validateInput: validName });
+        const inline = await tree.editName('newFolder', dir);
+        const name = inline !== null ? inline : await vscode.window.showInputBox({ prompt: `New folder in ${dir}`, validateInput: validName });
         if (!name) return;
         await deployer.mkdir(config.target(n.server), posix.join(dir, name));
         tree.refresh(n.kind === 'server' || isDirStat(n.stat) ? n : parentOf(n));
@@ -246,12 +248,16 @@ export const registerRemoteCommands = (s: Services): vscode.Disposable[] => {
         const [n] = selection(node);
         if (n?.kind !== 'entry') return;
         const oldName = posix.basename(n.path);
-        const name = await vscode.window.showInputBox({
-          prompt: `Rename ${n.path}`,
-          value: oldName,
-          valueSelection: [0, oldName.lastIndexOf('.') > 0 ? oldName.lastIndexOf('.') : oldName.length],
-          validateInput: (v) => (v.includes('/') ? 'Use the Remote Host drag and drop to move files' : validName(v)),
-        });
+        const inline = await tree.editName('rename', n.path, oldName);
+        const name =
+          inline !== null
+            ? inline
+            : await vscode.window.showInputBox({
+                prompt: `Rename ${n.path}`,
+                value: oldName,
+                valueSelection: [0, oldName.lastIndexOf('.') > 0 ? oldName.lastIndexOf('.') : oldName.length],
+                validateInput: (v) => (v.includes('/') ? 'Use the Remote Host drag and drop to move files' : validName(v)),
+              });
         if (!name || name === oldName) return;
         const to = posix.join(posix.dirname(n.path), name);
         const exists = await servers.pool(n.server).use((c) => c.stat(to));

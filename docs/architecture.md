@@ -93,9 +93,16 @@ types are known gets the "host key changed" warning, not the first-connection pr
 - **`ssh/`** — SSH sessions: `hosts.ts` (pure host list: iRemote servers, `~/.ssh/config`, recent hosts; authorized_keys command) and `SshTerminal` (a `Pseudoterminal` over an ssh2 shell
   channel, connected with `ServerManager.connectShell`, which runs the normal login flow without the SFTP subsystem
   or the pool). Commands and the terminal profile provider are in `commands/ssh.ts`.
-- **`views/`** — Remote Host tree (lazy, drag and drop), File Transfer view, status bar, Explorer decorations.
+- **`views/`** — Remote Host, File Transfer view, status bar, Explorer decorations. The Remote Host is a webview view
+  (`RemoteHostTree` + `webview/remote/`): the host lists folders lazily and sends rows with their deployment state and
+  menu flags; menu actions run the same `iremote.remote.*` commands with the same `RemoteNode`s the former tree view
+  passed. VS Code forwards keys from webviews to its keybindings but not as `focusedView`, so the view reports tree
+  focus as the `iremote.remoteHost.focus` context key. Drops from the Explorer reach a webview only while Shift is
+  held.
 - **`webviews/`** — Deployment Settings and Sync panels. The browser side is in `webview/` (plain TypeScript with VS Code
-  theme variables). Messages between the two sides are typed in `webview/shared/protocol.ts`.
+  theme variables). Messages between the two sides are typed in `webview/shared/protocol.ts`. The settings panel keeps
+  one connection to the server being edited (opened by Test connection, Browse or Autodetect, closed after 3 idle
+  minutes); path suggestions only reuse it (`listDir` without `connect`), so typing never triggers a login prompt.
 
 ## Main flows
 

@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { entryDescription, formatDate, formatPermissions, formatSize } from '../../src/views/entryDetails';
+import { formatDate, formatPermissions, formatSize } from '../../src/views/entryDetails';
 import { bit, parseOctal, toOctal, toggleLine } from '../../webview/permissions/mode';
 
 test('formatSize uses binary units with one decimal above bytes', () => {
@@ -26,19 +26,6 @@ test('formatPermissions renders PhpStorm-style rwx strings', () => {
   // Full st_mode values (with file-type bits) are fine: only the low 12 bits are read.
   assert.equal(formatPermissions({ mode: 0o100600 }), 'rw-------');
   assert.equal(formatPermissions({}), '');
-});
-
-test('entryDescription shows only the enabled columns, size only for files', () => {
-  const t = new Date(2026, 0, 2, 3, 4).getTime();
-  const file = { type: 'file' as const, size: 2048, mtime: t, mode: 0o644 };
-  const all = { size: true, date: true, permissions: true };
-  assert.equal(entryDescription(file, false, all), '2.0 KB  2026-01-02 03:04  rw-r--r--');
-  assert.equal(entryDescription(file, false, { size: false, date: false, permissions: false }), '');
-  assert.equal(entryDescription(file, false, { size: false, date: true, permissions: false }), '2026-01-02 03:04');
-  const dir = { type: 'dir' as const, size: 4096, mtime: 0, mode: 0o755 };
-  assert.equal(entryDescription(dir, true, all), 'rwxr-xr-x');
-  const link = { type: 'symlink' as const, targetType: 'dir' as const, size: 0, mtime: 0 };
-  assert.equal(entryDescription(link, true, all), '→ link');
 });
 
 test('permissions dialog: octal parsing, formatting and row/column toggles', () => {

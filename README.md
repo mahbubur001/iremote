@@ -30,7 +30,7 @@ dialogs as PhpStorm's **Deployment** settings and **Remote Host** tool window.
 | Upload to a group of servers | ✓ **Upload to Several Servers…** (multi-select, remembered per project) |
 | Open in Browser (web path) | ✓ **Open in Browser**, and **Open in Browser** / **Copy Web URL** in Remote Host |
 | Sync with Deployed to… | ✓ side-by-side dialog with per-file direction; files deleted on one side are shown as deleted and the delete is proposed; **Sync with Local…** from a Remote Host folder |
-| Remote Host tool window | ✓ one server at a time (**Choose Server…** switches it), browse, edit, create, rename, delete, chmod, copy / cut / paste / duplicate (⌘C ⌘X ⌘V; between servers too), drag & drop (asks before replacing; drop on the editor to open); ⌘C in the Explorer → ⌘V in the Remote Host uploads; **Add Server as Workspace Folder** |
+| Remote Host tool window | ✓ PhpStorm / IntelliJ layout: server switcher, path bar, Size / Modified / Permissions columns, mapped / unmapped / excluded rows, speed search (just type), IntelliJ-ordered context menu, inline rename and New ▸ File / Directory, **Select Opened File**; browse, edit, create, rename (F2 / ⇧F6), delete, chmod, copy / cut / paste / duplicate (⌘C ⌘X ⌘V; between servers too), drag & drop inside the view (asks before replacing); from the Explorer: ⌘C → ⌘V, or drag with **Shift** held; **Add Server as Workspace Folder** |
 | Edit remote file | ✓ native editor via the `iremote://` file system; saving writes to the server |
 | Notify about remote changes | ✓ open remote files are re-checked when VS Code regains focus; open local files changed on the default server get a Compare / Download notice |
 | File Transfer tool window | ✓ panel with direction, progress, duration and errors; **Cancel Pending Transfers**, **Disconnect All Servers**, **Forget Saved Credentials…** |
@@ -55,7 +55,8 @@ dialogs as PhpStorm's **Deployment** settings and **Remote Host** tool window.
 ## Getting started
 
 1. Open a folder, run **iRemote: Deployment Settings…** (or click the gear in the *Remote Host* view).
-2. Click **+**, pick a server type, fill in the Connection tab and press **Test Connection**.
+2. Click **Add server**, pick the type, fill in the Connection tab and press **Test connection**. New servers are shared
+   with all your projects; turn on *Visible only for this project* to keep one in this project only.
 3. On the **Mappings** tab map a local folder to a deployment path (relative to the root path).
 4. Mark the server as default (★) and choose an automatic upload mode in **Options**.
 
@@ -152,7 +153,7 @@ src/
   config/     schema, normalization, ConfigStore, Credentials (keychain, known_hosts)
   fs/         iremote:// FileSystemProvider (direct remote editing)
   features/   AutoUploader, RemoteChangeMonitor
-  views/      Remote Host tree, File Transfer view, status bar, decorations
+  views/      Remote Host (webview view), File Transfer view, status bar, decorations
   commands/   Deployment menu and Remote Host actions
   webviews/   Settings and Sync panels (extension side)
   nvim/       Neovim server: stdio JSON-RPC, config discovery, system keychain (no vscode imports)

@@ -1,5 +1,28 @@
 # Changelog
 
+## 1.5.0
+
+- **Redesigned Deployment settings.** Servers are grouped into *This project* / *All projects* with protocol icons,
+  `user@host`, a Default badge, unsaved-change dots and a search field; **Add server** stays pinned at the bottom.
+  Right-click a server (or use ⋯ in the header) for Test connection, Use as default, Rename, Duplicate, Share / make
+  project-only and Delete — without changing the selected server. The Connection tab is split into cards (Server,
+  Authentication, Paths, Advanced) with type cards, button groups for FTP security and the authentication method,
+  and switches; Test connection shows its result in the header. Options use switches too, and the footer has
+  **Apply** next to OK.
+- **New servers are shared with all projects** ("Visible only for this project" starts off); turn it on to keep a
+  server in `.vscode/iremote.json`.
+- **Path suggestions while typing** in mappings, excluded paths and the root path (project folders, and server
+  folders once Test connection or Browse has connected — no login prompts while typing). Excluded paths can be edited
+  in place, each has its own Browse button, and adding a path that is already listed highlights it instead.
+- **Redesigned Remote Host** (PhpStorm / IntelliJ layout): a server switcher with search and connection dots, a path
+  bar, optional Size / Modified / Permissions columns, mapped / unmapped / excluded paths told apart, a blue dot on
+  files changed on the server since your last transfer, speed search (start typing), the IntelliJ-ordered context
+  menu with shortcuts, inline Rename (F2 / ⇧F6) and New ▸ File / Directory, transfer spinners, hover details,
+  **Select Opened File**, and clear empty / error states with Retry. Dropping files from the Explorer now needs
+  **Shift** held (a VS Code rule for webviews); ⌘C in the Explorer → ⌘V in the Remote Host works as before.
+- **Server folder browser is a tree**: expand folders with ▸ or the arrow keys, or type a path. Browsing, Autodetect
+  and suggestions share one connection instead of reconnecting for every folder.
+
 ## 1.4.4
 
 - The sidebar view header reads **Remote Host** instead of "iRemote: Remote Host" (the activity bar container is

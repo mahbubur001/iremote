@@ -33,7 +33,14 @@ describe('Remote Host (local server)', () => {
     assert.ok(found, `${name} is listed`);
     return found;
   };
-  const description = async (name: string) => api.remoteHost.getTreeItem(await entry(name)).description;
+  /** The columns the Remote Host shows for an entry, as far as they are enabled in the view options. */
+  const columns = async (name: string) => {
+    const node = await entry(name);
+    assert.ok(node.kind === 'entry');
+    const row = api.remoteHost.rowFor(node);
+    const on = api.remoteHost.detailOptions();
+    return [on.size ? row.size : '', on.date ? row.date : '', on.permissions ? row.permissions : ''].filter(Boolean).join('  ') || undefined;
+  };
 
   before(async () => {
     const ext = vscode.extensions.getExtension<TestApi | undefined>('itemcoder.iremote');
@@ -44,29 +51,29 @@ describe('Remote Host (local server)', () => {
   });
 
   it('shows no columns until a view option is enabled', async () => {
-    assert.equal(await description('two-kb.txt'), undefined);
-    assert.equal(await description('dir'), undefined);
+    assert.equal(await columns('two-kb.txt'), undefined);
+    assert.equal(await columns('dir'), undefined);
   });
 
   it('Show Size / Show Date / Show Permissions toggle the columns', async () => {
     await vscode.commands.executeCommand('iremote.remote.toggleShowSize');
-    assert.equal(await description('two-kb.txt'), '2.0 KB');
-    assert.equal(await description('dir'), undefined, 'no size for folders');
+    assert.equal(await columns('two-kb.txt'), '2.0 KB');
+    assert.equal(await columns('dir'), undefined, 'no size for folders');
 
     await vscode.commands.executeCommand('iremote.remote.toggleShowDate');
-    assert.match(String(await description('two-kb.txt')), /^2\.0 KB {2}\d{4}-\d\d-\d\d \d\d:\d\d$/);
+    assert.match(String(await columns('two-kb.txt')), /^2\.0 KB {2}\d{4}-\d\d-\d\d \d\d:\d\d$/);
 
     await vscode.commands.executeCommand('iremote.remote.toggleShowPermissions');
     if (posixPerms) {
-      assert.match(String(await description('two-kb.txt')), /^2\.0 KB {2}\d{4}-\d\d-\d\d \d\d:\d\d {2}rw-r-----$/);
-      assert.match(String(await description('dir')), /^\d{4}-\d\d-\d\d \d\d:\d\d {2}rwxr-x---$/);
+      assert.match(String(await columns('two-kb.txt')), /^2\.0 KB {2}\d{4}-\d\d-\d\d \d\d:\d\d {2}-rw-r-----$/);
+      assert.match(String(await columns('dir')), /^\d{4}-\d\d-\d\d \d\d:\d\d {2}drwxr-x---$/);
     }
 
     // The "✓ Show …" twins shown while an option is on turn it off again.
     await vscode.commands.executeCommand('iremote.remote.toggleShowSize.on');
     await vscode.commands.executeCommand('iremote.remote.toggleShowDate.on');
     await vscode.commands.executeCommand('iremote.remote.toggleShowPermissions.on');
-    assert.equal(await description('two-kb.txt'), undefined);
+    assert.equal(await columns('two-kb.txt'), undefined);
   });
 
   it('Change Permissions… opens the permissions dialog and changes nothing when it is closed', async () => {
