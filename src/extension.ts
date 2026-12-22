@@ -16,6 +16,7 @@ import { Decorations } from './views/Decorations';
 import { AutoUploader } from './features/AutoUploader';
 import { RemoteChangeMonitor } from './features/RemoteChangeMonitor';
 import { GitIgnoreOffer } from './features/GitIgnoreOffer';
+import { UploadAfterCommit } from './features/UploadAfterCommit';
 import { registerDeploymentCommands } from './commands/deployment';
 import { registerRemoteCommands } from './commands/remote';
 import { registerRemoteEditCommands } from './commands/remoteEdit';
@@ -147,6 +148,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<TestAp
     new AutoUploader(config, deployer),
     new RemoteChangeMonitor(config, servers, fsProvider, cache, deployer),
     new GitIgnoreOffer(config, context.workspaceState),
+    new UploadAfterCommit(config),
     ...registerDeploymentCommands(services),
     ...registerRemoteCommands(services),
     ...registerRemoteEditCommands(services),

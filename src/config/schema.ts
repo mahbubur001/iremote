@@ -67,11 +67,14 @@ export interface ServerConfig {
 }
 
 export type AutoUploadMode = 'always' | 'onExplicitSave' | 'never';
+export type UploadAfterCommit = 'never' | 'ask' | 'defaultServer';
 export type OverwriteCheck = 'none' | 'timestampAndSize' | 'content';
 
 export interface DeploymentOptions {
   /** PhpStorm: "Upload changed files automatically to the default server". */
   autoUpload: AutoUploadMode;
+  /** PhpStorm commit dialog "Upload files to": upload the files of each git commit to the default server. */
+  uploadAfterCommit: UploadAfterCommit;
   /** PhpStorm: "Skip external changes" — ignore changes not made in the editor (git checkout, build tools). */
   skipExternalChanges: boolean;
   /** PhpStorm: "Delete remote files when local are deleted". */
@@ -139,6 +142,7 @@ export const DEFAULT_EXCLUDE_NAMES = ['.svn', '.cvs', '.idea', '.DS_Store', '.gi
 
 export const defaultOptions = (): DeploymentOptions => ({
   autoUpload: 'never',
+  uploadAfterCommit: 'never',
   skipExternalChanges: true,
   deleteRemoteOnLocalDelete: false,
   createEmptyDirectories: false,

@@ -15,6 +15,7 @@ import {
 export const SERVER_ID = /^[A-Za-z0-9._-]+$/;
 const SERVER_TYPES: ServerType[] = ['sftp', 'ftp', 'ftps', 'ftps-implicit', 'webdav', 'local'];
 const AUTO_UPLOAD = ['always', 'onExplicitSave', 'never'] as const;
+const UPLOAD_AFTER_COMMIT = ['never', 'ask', 'defaultServer'] as const;
 const OVERWRITE = ['none', 'timestampAndSize', 'content'] as const;
 const SFTP_AUTH = ['password', 'key', 'agent', 'openssh'] as const;
 const WEBDAV_AUTH = ['basic', 'digest', 'none'] as const;
@@ -45,6 +46,7 @@ export const normalizeOptions = (v: unknown, errors: string[]): DeploymentOption
   const concurrency = num(v.concurrency);
   return {
     autoUpload: oneOf(v.autoUpload, AUTO_UPLOAD, d.autoUpload),
+    uploadAfterCommit: oneOf(v.uploadAfterCommit, UPLOAD_AFTER_COMMIT, d.uploadAfterCommit),
     skipExternalChanges: bool(v.skipExternalChanges, d.skipExternalChanges),
     deleteRemoteOnLocalDelete: bool(v.deleteRemoteOnLocalDelete, d.deleteRemoteOnLocalDelete),
     createEmptyDirectories: bool(v.createEmptyDirectories, d.createEmptyDirectories),

@@ -43,6 +43,7 @@ export interface UiServer {
 
 export interface UiOptions {
   autoUpload: 'always' | 'onExplicitSave' | 'never';
+  uploadAfterCommit: 'never' | 'ask' | 'defaultServer';
   skipExternalChanges: boolean;
   deleteRemoteOnLocalDelete: boolean;
   createEmptyDirectories: boolean;

@@ -152,6 +152,7 @@ end
 local OPTION_FIELDS = {
   { key = "autoUpload", label = "Upload changed files automatically", kind = "enum", options = { "always", "onExplicitSave", "never" }, labels = { always = "Always", onExplicitSave = "On explicit save", never = "Never" } },
   { key = "skipExternalChanges", label = "Skip external changes", kind = "bool" },
+  { key = "uploadAfterCommit", label = "Upload committed files (VS Code)", kind = "enum", options = { "never", "ask", "defaultServer" }, labels = { never = "Never", ask = "Ask after each commit", defaultServer = "Always" } },
   { key = "deleteRemoteOnLocalDelete", label = "Delete remote files when local are deleted", kind = "bool" },
   { key = "warnOnNewerRemote", label = "Warn when uploading over newer file", kind = "enum", options = { "none", "timestampAndSize", "content" }, labels = { none = "No", timestampAndSize = "Compare timestamp & size", content = "Compare content" } },
   { key = "createEmptyDirectories", label = "Create empty directories", kind = "bool" },

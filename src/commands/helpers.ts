@@ -21,10 +21,27 @@ export const guarded =
     }
   };
 
-/** Explorer passes (clicked, selection); editor menus pass the document URI; the palette passes nothing. */
-export const resolveTargets = (uri?: vscode.Uri, uris?: vscode.Uri[]): vscode.Uri[] => {
-  const list = uris?.length ? uris : uri ? [uri] : [];
-  if (list.length) return list.filter((u) => u.scheme === 'file');
+/**
+ * Local files a command acts on. The Explorer passes (clicked, selection); editor menus the document URI; Source
+ * Control its selected resource states (each an argument) or a resource group; the palette nothing (active editor).
+ */
+export const resolveTargets = (...args: unknown[]): vscode.Uri[] => {
+  const found: vscode.Uri[] = [];
+  const collect = (v: unknown): void => {
+    if (v instanceof vscode.Uri) found.push(v);
+    else if (Array.isArray(v)) v.forEach(collect);
+    else if (v && typeof v === 'object') {
+      const o = v as { resourceUri?: unknown; resourceStates?: unknown };
+      if (o.resourceUri instanceof vscode.Uri) found.push(o.resourceUri);
+      else if (Array.isArray(o.resourceStates)) o.resourceStates.forEach(collect);
+    }
+  };
+  // Explorer: the selection (second argument) includes the clicked item.
+  const [first, second] = args;
+  if (first instanceof vscode.Uri && Array.isArray(second) && second.length) collect(second);
+  else args.forEach(collect);
+  const unique = [...new Map(found.filter((u) => u.scheme === 'file').map((u) => [u.toString(), u])).values()];
+  if (unique.length || args.some((a) => a !== undefined)) return unique;
   const active = vscode.window.activeTextEditor?.document.uri;
   return active?.scheme === 'file' ? [active] : [];
 };

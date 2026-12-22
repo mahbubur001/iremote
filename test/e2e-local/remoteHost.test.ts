@@ -100,14 +100,25 @@ describe('Remote Host (local server)', () => {
     const workspaceRoot = () => vscode.workspace.workspaceFolders![0].uri.fsPath;
     const server = async () => (await api.remoteHost.getChildren())[0];
 
+    /**
+     * Selects a path in the Explorer and focuses it, as a click there would. A file created just before may not be in
+     * the Explorer yet (its file watcher is asynchronous): retry until "Copy Path" reports that path as selected.
+     */
+    const selectInExplorer = async (path: string) => {
+      await eventually(async () => {
+        await vscode.commands.executeCommand('revealInExplorer', vscode.Uri.file(path));
+        await vscode.commands.executeCommand('workbench.files.action.focusFilesExplorer');
+        await vscode.commands.executeCommand('copyFilePath');
+        return vscode.env.clipboard.readText();
+      }, (text) => (process.platform === 'win32' ? text.toLowerCase() === path.toLowerCase() : text === path));
+    };
+
     it('⌘C on an Explorer folder, ⌘V on the server uploads it with its contents', async () => {
       const folder = join(workspaceRoot(), 'explorer-copy');
       mkdirSync(join(folder, 'sub'), { recursive: true });
       writeFileSync(join(folder, 'sub', 'a.txt'), 'from the explorer');
 
-      // Select the folder in the Explorer and give it focus, as a click there would.
-      await vscode.commands.executeCommand('revealInExplorer', vscode.Uri.file(folder));
-      await vscode.commands.executeCommand('workbench.files.action.focusFilesExplorer');
+      await selectInExplorer(folder);
       await vscode.commands.executeCommand('iremote.explorer.copy');
       await vscode.commands.executeCommand('iremote.remote.paste', await server());
 
@@ -119,8 +130,7 @@ describe('Remote Host (local server)', () => {
     it('an Explorer copy is forgotten once something else is copied', async () => {
       const file = join(workspaceRoot(), 'stale.txt');
       writeFileSync(file, 'stale');
-      await vscode.commands.executeCommand('revealInExplorer', vscode.Uri.file(file));
-      await vscode.commands.executeCommand('workbench.files.action.focusFilesExplorer');
+      await selectInExplorer(file);
       await vscode.commands.executeCommand('iremote.explorer.copy');
       await vscode.env.clipboard.writeText('some other text');
       await vscode.commands.executeCommand('iremote.remote.paste', await server());

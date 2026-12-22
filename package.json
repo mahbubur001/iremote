@@ -961,6 +961,44 @@
           "command": "iremote.remote.selectOpened",
           "group": "3_misc@1"
         }
+      ],
+      "scm/resourceState/context": [
+        {
+          "submenu": "iremote.scmDeployment",
+          "group": "7_iremote@1",
+          "when": "iremote.hasServers && scmProvider == git"
+        }
+      ],
+      "scm/resourceGroup/context": [
+        {
+          "submenu": "iremote.scmDeployment",
+          "group": "7_iremote@1",
+          "when": "iremote.hasServers && scmProvider == git"
+        }
+      ],
+      "iremote.scmDeployment": [
+        {
+          "command": "iremote.uploadToDefault",
+          "group": "1_transfer@1",
+          "when": "iremote.hasDefaultServer"
+        },
+        {
+          "command": "iremote.uploadTo",
+          "group": "1_transfer@2"
+        },
+        {
+          "command": "iremote.compareWithDeployed",
+          "group": "2_compare@1",
+          "when": "iremote.hasDefaultServer"
+        },
+        {
+          "command": "iremote.compareWithDeployedOn",
+          "group": "2_compare@2"
+        },
+        {
+          "command": "iremote.syncWithDeployed",
+          "group": "2_compare@3"
+        }
       ]
     },
     "submenus": [
@@ -970,6 +1008,10 @@
       },
       {
         "id": "iremote.remoteFile",
+        "label": "Deployment"
+      },
+      {
+        "id": "iremote.scmDeployment",
         "label": "Deployment"
       }
     ],

@@ -8,6 +8,7 @@ import assert from 'node:assert/strict';
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
+import { execFileSync } from 'node:child_process';
 import { _electron, type ElectronApplication, type Frame, type Page } from 'playwright-core';
 import { downloadAndUnzipVSCode } from '@vscode/test-electron';
 
@@ -113,16 +114,28 @@ describe('webviews in VS Code', { timeout: 240_000 }, () => {
     }));
     write(join(userData, 'User', 'settings.json'), JSON.stringify({
       'window.dialogStyle': 'custom',
+      'iremote.log.level': 'details',
       'iremote.settings.openIn': 'editor',
       'workbench.startupEditor': 'none',
       'security.workspace.trust.enabled': false,
-      'git.enabled': false,
+      'git.enabled': true,
+      'git.enableSmartCommit': true,
+      'git.suggestSmartCommit': false,
+      'git.autofetch': false,
+      'git.openRepositoryInParentFolders': 'never',
       'chat.disableAIFeatures': true,
       'workbench.secondarySideBar.defaultVisibility': 'hidden',
       'workbench.view.alwaysShowHeaderActions': true,
       // Menus drawn by VS Code (not native macOS menus), so the tests can click them.
       'window.menuStyle': 'custom',
     }));
+    const git = (...args: string[]) => execFileSync('git', args, { cwd: workspace, stdio: 'pipe' });
+    git('init', '-q');
+    git('config', 'user.email', 'ui@example.com');
+    git('config', 'user.name', 'UI Test');
+    git('config', 'commit.gpgsign', 'false');
+    git('add', '-A');
+    git('commit', '-qm', 'initial');
     const executablePath = await downloadAndUnzipVSCode('stable');
     app = await _electron.launch({
       executablePath,
@@ -320,10 +333,49 @@ describe('webviews in VS Code', { timeout: 240_000 }, () => {
     });
   });
 
+  describe('Source Control', () => {
+    const remote = (name: string) => readFileSync(join(serverRoot, 'site', name), 'utf8');
+
+    before(async () => {
+      // Set early: the extension picks the option up when it reloads the file (debounced).
+      const file = join(workspace, '.vscode', 'iremote.json');
+      const cfg = JSON.parse(readFileSync(file, 'utf8'));
+      writeFileSync(file, JSON.stringify({ ...cfg, options: { ...cfg.options, uploadAfterCommit: 'defaultServer' } }));
+      await win.locator('.activitybar .action-item a.action-label[aria-label^="Source Control"]').first().click();
+    });
+
+    it('Deployment ▸ Upload to Default Server on a changed file', async () => {
+      writeFileSync(join(workspace, 'hello.php'), '<?php echo 2;');
+      const changed = win.locator('.scm-view .monaco-list-row', { hasText: 'hello.php' }).first();
+      await changed.waitFor({ timeout: 30_000 });
+      await changed.click({ button: 'right' });
+      await win.locator('.monaco-menu .action-label', { hasText: 'Deployment' }).filter({ visible: true }).first().hover();
+      await win.keyboard.press('ArrowRight'); // opens the submenu of the hovered item (hover alone has a delay)
+      const item = win.locator('.monaco-menu .action-label', { hasText: 'Upload to Default Server' }).filter({ visible: true }).first();
+      await item.waitFor();
+      await shot('scm-menu');
+      // The submenu opened from the keyboard has its first item focused: Enter runs it (clicks are flaky there).
+      await win.keyboard.press('Enter');
+      await eventually(() => remote('hello.php') === '<?php echo 2;', 'the changed file is uploaded');
+    });
+
+    it('upload after commit ("Always")', async () => {
+      writeFileSync(join(workspace, 'notes.txt'), 'notes committed');
+      await win.locator('.scm-view .monaco-list-row', { hasText: 'notes.txt' }).first().waitFor({ timeout: 30_000 });
+      await eventually(async () => (await win.locator('.monaco-menu').filter({ visible: true }).count()) === 0, 'the context menu is closed');
+      await win.locator('.scm-editor .monaco-editor').first().click();
+      await win.keyboard.type('ui commit');
+      await win.keyboard.press(`${mod}+Enter`);
+      const log = () => execFileSync('git', ['log', '--oneline', '-3', '--name-only'], { cwd: workspace }).toString();
+      await eventually(() => remote('notes.txt') === 'notes committed', `the committed file is uploaded (${remote('notes.txt')}; ${log()})`, 30_000);
+    });
+  });
+
   describe('Deployment settings', () => {
     let st: Frame;
 
     before(async () => {
+      await openRemoteHost();
       await clickAction('Deployment Settings');
       st = await frameWith('#app .dialog .server-list');
     });

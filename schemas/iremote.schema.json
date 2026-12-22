@@ -72,6 +72,7 @@
       "type": "object",
       "properties": {
         "autoUpload": { "enum": ["always", "onExplicitSave", "never"] },
+        "uploadAfterCommit": { "enum": ["never", "ask", "defaultServer"], "description": "Upload the files of each git commit to the default server: never, ask after each commit, or always." },
         "skipExternalChanges": { "type": "boolean" },
         "deleteRemoteOnLocalDelete": { "type": "boolean" },
         "createEmptyDirectories": { "type": "boolean" },

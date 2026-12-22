@@ -1690,6 +1690,20 @@ const renderOptions = (o: UiOptions): Node[] => {
           'Automatic upload',
         ),
       ),
+      field(
+        'Upload committed files to the default server',
+        segmented(
+          o.uploadAfterCommit,
+          [
+            ['never', 'Never'],
+            ['ask', 'Ask after each commit'],
+            ['defaultServer', 'Always'],
+          ],
+          (v) => ((o.uploadAfterCommit = v), markDirty()),
+          'Upload after commit',
+        ),
+        { hint: 'After a git commit in VS Code, upload the files it changed.' },
+      ),
       toggle('Skip external changes', o.skipExternalChanges, (v) => ((o.skipExternalChanges = v), markDirty()), 'Ignore files changed outside the editor (git checkout, build tools) when uploading automatically.'),
       toggle('Delete remote files when local are deleted', o.deleteRemoteOnLocalDelete, (v) => ((o.deleteRemoteOnLocalDelete = v), markDirty())),
       field(

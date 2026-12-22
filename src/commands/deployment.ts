@@ -9,6 +9,7 @@ import { confirmUpload, defaultOrPick, groupByProject, guarded, pickServer, pick
 import { errorMessage, isRemoteError } from '../protocol/types';
 import { SyncPanel } from '../webviews/SyncPanel';
 import { SettingsPanel } from '../webviews/SettingsPanel';
+import { log } from '../util/log';
 
 type QuickListItem = vscode.QuickPickItem & { command?: string; key?: string };
 
@@ -67,14 +68,22 @@ const showDeploymentQuickList = async (config: Services['config']): Promise<void
   qp.show();
 };
 
+/** Paths that exist locally (Source Control also lists deleted files, which cannot be uploaded). */
+const existing = async (uris: vscode.Uri[]): Promise<vscode.Uri[]> => {
+  const exists = await Promise.all(uris.map((u) => fs.stat(u.fsPath).then(() => true, () => false)));
+  const kept = uris.filter((_, i) => exists[i]);
+  if (kept.length < uris.length) log.info(`Upload: skipped ${uris.length - kept.length} path(s) that no longer exist locally`);
+  return kept;
+};
+
 const noTargets = () => void vscode.window.showInformationMessage('Select a file or folder inside a workspace folder first.');
 
 export const registerDeploymentCommands = (s: Services): vscode.Disposable[] => {
   const { config, deployer, queue, servers, tree } = s;
 
   /** Upload to a group of servers in parallel; each server reports its own result. */
-  const uploadToMany = async (uri?: vscode.Uri, uris?: vscode.Uri[]) => {
-    const groups = groupByProject(config, resolveTargets(uri, uris));
+  const uploadToMany = async (args: unknown[]) => {
+    const groups = groupByProject(config, resolveTargets(...args));
     if (groups.size === 0) return noTargets();
     for (const [project, paths] of groups) {
       const chosen = await pickServers(config, project, s.context.workspaceState, 'Upload to these servers…', (sv) =>
@@ -97,8 +106,8 @@ export const registerDeploymentCommands = (s: Services): vscode.Disposable[] => 
     }
   };
 
-  const upload = async (useDefault: boolean, uri?: vscode.Uri, uris?: vscode.Uri[]) => {
-    const groups = groupByProject(config, resolveTargets(uri, uris));
+  const upload = async (useDefault: boolean, args: unknown[]) => {
+    const groups = groupByProject(config, await existing(resolveTargets(...args)));
     if (groups.size === 0) return noTargets();
     for (const [project, paths] of groups) {
       const server = useDefault ? await defaultOrPick(config, project, 'Upload to…') : await pickServer(config, project, 'Upload to…');
@@ -132,11 +141,11 @@ export const registerDeploymentCommands = (s: Services): vscode.Disposable[] => 
     if (uris.size === 0) return void vscode.window.showInformationMessage('No open files belong to a project with deployment servers.');
     const dirty = vscode.workspace.textDocuments.filter((d) => d.isDirty && uris.has(d.uri.toString()));
     await Promise.all(dirty.map((d) => d.save()));
-    await upload(useDefault, undefined, [...uris.values()]);
+    await upload(useDefault, [[...uris.values()]]);
   };
 
-  const download = async (useDefault: boolean, uri?: vscode.Uri, uris?: vscode.Uri[]) => {
-    const groups = groupByProject(config, resolveTargets(uri, uris));
+  const download = async (useDefault: boolean, args: unknown[]) => {
+    const groups = groupByProject(config, resolveTargets(...args));
     if (groups.size === 0) return noTargets();
     for (const [project, paths] of groups) {
       const server = useDefault ? await defaultOrPick(config, project, 'Download from…') : await pickServer(config, project, 'Download from…');
@@ -164,8 +173,8 @@ export const registerDeploymentCommands = (s: Services): vscode.Disposable[] => 
     }
   };
 
-  const compare = async (useDefault: boolean, uri?: vscode.Uri) => {
-    const [local] = resolveTargets(uri);
+  const compare = async (useDefault: boolean, args: unknown[]) => {
+    const [local] = resolveTargets(...args);
     if (!local) return noTargets();
     const project = config.projectFor(local);
     if (!project) return noTargets();
@@ -199,22 +208,22 @@ export const registerDeploymentCommands = (s: Services): vscode.Disposable[] => 
   };
 
   return [
-    vscode.commands.registerCommand('iremote.uploadToDefault', guarded('Upload', (u?: vscode.Uri, us?: vscode.Uri[]) => upload(true, u, us))),
-    vscode.commands.registerCommand('iremote.uploadTo', guarded('Upload', (u?: vscode.Uri, us?: vscode.Uri[]) => upload(false, u, us))),
+    vscode.commands.registerCommand('iremote.uploadToDefault', guarded('Upload', (...args: unknown[]) => upload(true, args))),
+    vscode.commands.registerCommand('iremote.uploadTo', guarded('Upload', (...args: unknown[]) => upload(false, args))),
     vscode.commands.registerCommand('iremote.uploadAllOpenFiles', guarded('Upload', () => uploadOpenFiles(true))),
     vscode.commands.registerCommand('iremote.uploadAllOpenFilesTo', guarded('Upload', () => uploadOpenFiles(false))),
     vscode.commands.registerCommand('iremote.deploymentQuickList', guarded('Deployment', () => showDeploymentQuickList(config))),
-    vscode.commands.registerCommand('iremote.uploadToServers', guarded('Upload', (u?: vscode.Uri, us?: vscode.Uri[]) => uploadToMany(u, us))),
-    vscode.commands.registerCommand('iremote.downloadFromDefault', guarded('Download', (u?: vscode.Uri, us?: vscode.Uri[]) => download(true, u, us))),
-    vscode.commands.registerCommand('iremote.downloadFrom', guarded('Download', (u?: vscode.Uri, us?: vscode.Uri[]) => download(false, u, us))),
-    vscode.commands.registerCommand('iremote.compareWithDeployed', guarded('Compare', (u?: vscode.Uri) => compare(true, u))),
-    vscode.commands.registerCommand('iremote.compareWithDeployedOn', guarded('Compare', (u?: vscode.Uri) => compare(false, u))),
+    vscode.commands.registerCommand('iremote.uploadToServers', guarded('Upload', (...args: unknown[]) => uploadToMany(args))),
+    vscode.commands.registerCommand('iremote.downloadFromDefault', guarded('Download', (...args: unknown[]) => download(true, args))),
+    vscode.commands.registerCommand('iremote.downloadFrom', guarded('Download', (...args: unknown[]) => download(false, args))),
+    vscode.commands.registerCommand('iremote.compareWithDeployed', guarded('Compare', (...args: unknown[]) => compare(true, args))),
+    vscode.commands.registerCommand('iremote.compareWithDeployedOn', guarded('Compare', (...args: unknown[]) => compare(false, args))),
 
     vscode.commands.registerCommand(
       'iremote.syncWithDeployed',
-      guarded('Sync', async (uri?: vscode.Uri, uris?: vscode.Uri[]) => {
-        let targets = resolveTargets(uri, uris);
-        if (!uri && !uris?.length) {
+      guarded('Sync', async (...args: unknown[]) => {
+        let targets = resolveTargets(...args);
+        if (args.every((a) => a === undefined)) {
           const project = await pickProject('Synchronize which project?');
           if (!project) return;
           targets = [project.folder.uri];
