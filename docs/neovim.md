@@ -93,7 +93,7 @@ Automatic upload follows the project's options exactly like VS Code / PhpStorm:
 
 | Where | Key | Action |
 |---|---|---|
-| Server list | `a` / `c` / `d` | Add (name + type) / clone / delete a server |
+| Server list | `a` / `c` / `d` | Add (name + type; shared with all projects, `V` makes it project-only) / clone / delete a server |
 | | `*` | Make it the default server (●) |
 | | `<CR>` / `<Tab>` | Edit the selected server |
 | Detail pane | `1`–`4`, `<Tab>` / `<S-Tab>` | Connection · Mappings · Excluded · Options |

@@ -507,11 +507,17 @@ local function add_server()
     select(TYPES, "Type", function(t)
       return S.type_labels[t] or t
     end, function(type)
-      table.insert(S.draft.servers, new_server(name, type))
+      -- Like VS Code: new servers are shared with all projects ("Visible only for this project" off, V toggles it);
+      -- the definition goes to the global servers, the mappings and excludes stay with this project.
+      local s = new_server(name, type)
+      S.draft.globalServerData = S.draft.globalServerData or {}
+      S.draft.globalServerData[s.id] = { mappings = s.mappings, excludedLocal = s.excludedLocal, excludedRemote = s.excludedRemote }
+      table.insert(S.globals, s)
+      S.globals_dirty = true
       if not S.draft.defaultServer then
-        S.draft.defaultServer = S.draft.servers[#S.draft.servers].id
+        S.draft.defaultServer = s.id
       end
-      S.sel = #S.draft.servers
+      S.sel = #S.draft.servers + #S.globals
       S.tab = 1
       mark_dirty()
       render()

@@ -31,7 +31,7 @@ Passwords and key passphrases are never stored here. They are kept in the OS key
 Servers added in the settings dialog are shared: their definition goes to VS Code's global storage (`servers.json`),
 so every project can use it, while mappings and excluded paths always stay per project, in `globalServerData`.
 Turning *Visible only for this project* on moves the definition into `.vscode/iremote.json` (for example to commit it
-for the team); turning it off moves it back. Servers created by Neovim's settings buffer start project-only.
+for the team); turning it off moves it back. Neovim's settings buffer (`a`) creates shared servers too; `V` toggles it.
 
 ## Options
 

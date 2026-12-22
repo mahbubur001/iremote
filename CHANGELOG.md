@@ -9,6 +9,8 @@
 - **Redesigned File Transfer panel**: a summary with overall progress and transfer speed, Cancel (per server when
   several are busy) and Clear finished, All / Active / Failed / Done filters, and one row per operation with its
   direction, folder, server, a live progress bar or the error (with a copy button).
+- Neovim: servers added in the settings buffer (`a`) are shared with all projects, like in VS Code; `V` makes one
+  project-only.
 - **Redesigned Change Permissions**: Read / Write / Execute toggles per owner, group and others, a live `rw-r--r--`
   preview, common modes (644, 664, 600, 755, 775, 700) and a switch for applying to everything inside folders.
 
