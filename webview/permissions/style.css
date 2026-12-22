@@ -1,67 +1,246 @@
 @import '../shared/base.css';
 
-/* A compact dialog centered in whatever hosts it (modal editor popup, floating window or editor tab). */
+/* A compact card centered in whatever hosts it (modal editor popup, floating window or editor tab). */
+:root {
+  --radius: 6px;
+  --muted: var(--vscode-descriptionForeground);
+  --hover: var(--vscode-list-hoverBackground);
+  --accent: var(--vscode-button-background);
+  --accent-fg: var(--vscode-button-foreground);
+}
+
 #app {
   display: flex;
   align-items: center;
   justify-content: center;
   min-height: 100%;
+  padding: 16px;
 }
 
 .dialog {
   display: flex;
   flex-direction: column;
-  gap: 14px;
-  padding: 16px 20px;
+  gap: 16px;
+  width: min(440px, 100%);
 }
 
-.dialog h1 {
+.head {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.tile {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  color: var(--vscode-charts-yellow, #f2c55c);
+  background: color-mix(in srgb, var(--vscode-charts-yellow, #f2c55c) 16%, transparent);
+  border-radius: 9px;
+}
+
+.tile .codicon {
+  font-size: 18px;
+}
+
+.head h1 {
   margin: 0;
-  font-size: 1.05em;
+  font-size: 1.1em;
   font-weight: 600;
-  text-align: center;
   overflow-wrap: anywhere;
+}
+
+.symbolic {
+  color: var(--muted);
+  font-family: var(--vscode-editor-font-family);
+  white-space: pre;
 }
 
 .grid {
   display: grid;
-  grid-template-columns: auto repeat(3, 64px);
-  gap: 10px 12px;
-  align-items: center;
+  grid-template-columns: auto repeat(3, 1fr);
+  gap: 6px;
+  align-items: stretch;
 }
 
-.grid .button.header {
-  min-width: 0;
-  padding: 3px 10px;
-}
-
-.grid .cell {
-  display: flex;
-  justify-content: center;
-}
-
-.grid input[type='checkbox'] {
-  width: 16px;
-  height: 16px;
-  margin: 0;
-}
-
-.octal {
-  display: flex;
-  align-items: center;
-  justify-content: flex-end;
-  gap: 10px;
-}
-
-.octal input {
-  width: calc(3 * 64px + 2 * 12px);
-  font-family: var(--vscode-editor-font-family);
-}
-
-.recursive {
+.col-head,
+.row-head {
   display: flex;
   align-items: center;
   gap: 6px;
+  padding: 4px 8px;
+  color: var(--muted);
+  background: transparent;
+  border: none;
+  border-radius: var(--radius);
+  font: inherit;
+  font-size: 0.9em;
+  cursor: pointer;
+}
+
+.col-head {
+  justify-content: center;
+}
+
+.col-head:hover,
+.row-head:hover {
+  color: var(--vscode-foreground);
+  background: var(--hover);
+}
+
+.cell {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  height: 32px;
+  color: var(--muted);
+  background: var(--vscode-input-background);
+  border: 1px solid var(--field-border);
+  border-radius: var(--radius);
+  font: inherit;
+  cursor: pointer;
+  transition:
+    background 0.12s,
+    color 0.12s,
+    border-color 0.12s;
+}
+
+.cell .codicon {
+  visibility: hidden;
+  font-size: 13px;
+}
+
+.cell:hover {
+  border-color: var(--field-border-hover);
+}
+
+.cell.on {
+  color: var(--accent-fg);
+  background: var(--accent);
+  border-color: var(--accent);
+}
+
+.cell.on .codicon {
+  visibility: visible;
+}
+
+.octal-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 10px;
+}
+
+.octal-row label {
+  color: var(--muted);
+}
+
+.octal-row input {
+  width: 72px;
+  font-family: var(--vscode-editor-font-family);
+  font-size: 1.05em;
+  text-align: center;
+}
+
+.presets {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.preset {
+  height: 24px;
+  padding: 0 8px;
+  color: var(--muted);
+  background: transparent;
+  border: 1px solid var(--field-border);
+  border-radius: 12px;
+  font-family: var(--vscode-editor-font-family);
+  font-size: 0.9em;
+  cursor: pointer;
+}
+
+.preset:hover {
+  color: var(--vscode-foreground);
+  background: var(--hover);
+}
+
+.preset.on {
+  color: var(--vscode-foreground);
+  background: color-mix(in srgb, var(--vscode-focusBorder) 16%, transparent);
+  border-color: color-mix(in srgb, var(--vscode-focusBorder) 60%, transparent);
+}
+
+.switch-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  cursor: pointer;
+}
+
+.switch-row .txt {
+  display: grid;
+  flex: 1;
+  gap: 2px;
+}
+
+.switch-row .hint {
+  color: var(--muted);
+  font-size: 0.9em;
+}
+
+.switch {
+  position: relative;
+  flex: none;
+  width: 34px;
+  height: 20px;
+  margin-top: 1px;
+}
+
+.switch input {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  opacity: 0;
+  cursor: pointer;
+}
+
+.switch .track {
+  position: absolute;
+  inset: 0;
+  background: color-mix(in srgb, var(--vscode-foreground) 25%, transparent);
+  border-radius: 10px;
+  pointer-events: none;
+}
+
+.switch .track::after {
+  position: absolute;
+  top: 3px;
+  left: 3px;
+  width: 14px;
+  height: 14px;
+  background: #fff;
+  border-radius: 50%;
+  content: '';
+  transition: transform 0.15s;
+}
+
+.switch input:checked + .track {
+  background: var(--accent);
+}
+
+.switch input:checked + .track::after {
+  transform: translateX(14px);
+}
+
+.switch input:focus-visible + .track {
+  outline: 1px solid var(--vscode-focusBorder);
+  outline-offset: 2px;
 }
 
 .actions {
@@ -71,5 +250,13 @@
 }
 
 .actions .button {
-  min-width: 72px;
+  min-width: 80px;
+  border-radius: var(--radius);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .cell,
+  .switch .track::after {
+    transition: none;
+  }
 }

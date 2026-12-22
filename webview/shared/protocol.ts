@@ -247,3 +247,32 @@ export type RemoteHostToHost =
   | { type: 'nameDone'; id: number; value?: string }
   /** The tree itself has keyboard focus (not an input in it): the view's keybindings apply. */
   | { type: 'treeFocus'; focused: boolean };
+
+// ---- File Transfer ---------------------------------------------------------------------------------
+
+export interface UiTransfer {
+  id: number;
+  kind: 'upload' | 'download' | 'delete' | 'mkdir' | 'rename' | 'chmod' | 'copy';
+  status: 'queued' | 'running' | 'done' | 'failed' | 'cancelled';
+  serverId: string;
+  serverName: string;
+  source: string;
+  target: string;
+  bytes: number;
+  total: number;
+  error?: string;
+  queuedAt: number;
+  startedAt?: number;
+  finishedAt?: number;
+  /** A local file to open on click (the uploaded source, the downloaded target). */
+  openable: boolean;
+}
+
+export type TransfersToWebview = { type: 'tasks'; tasks: UiTransfer[]; isMac: boolean };
+
+export type TransfersToHost =
+  | { type: 'ready' }
+  | { type: 'open'; id: number }
+  | { type: 'cancel'; serverId?: string }
+  | { type: 'clear' }
+  | { type: 'copy'; text: string };

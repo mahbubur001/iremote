@@ -1,0 +1,314 @@
+@import '../shared/base.css';
+
+/* File Transfer tool window: summary with overall progress, filter chips and one row per operation. */
+:root {
+  --muted: var(--vscode-descriptionForeground);
+  --hover: var(--vscode-list-hoverBackground);
+  --sep: color-mix(in srgb, var(--vscode-foreground) 10%, transparent);
+  --up: var(--vscode-charts-blue, #548af7);
+  --down: var(--vscode-charts-purple, #a571e6);
+  --del: var(--vscode-errorForeground, #db5c5c);
+  --ok: var(--vscode-testing-iconPassed, var(--vscode-charts-green, #5fad65));
+  --error: var(--vscode-errorForeground, #db5c5c);
+  --bg: var(--vscode-panel-background, var(--vscode-editor-background));
+}
+
+html,
+body {
+  background: var(--bg);
+}
+
+.layout {
+  display: flex;
+  flex-direction: column;
+  height: 100vh;
+}
+
+.muted {
+  color: var(--muted);
+}
+
+.grow {
+  flex: 1;
+}
+
+.summary {
+  display: grid;
+  gap: 6px;
+  padding: 8px 14px;
+  border-bottom: 1px solid var(--sep);
+}
+
+.summary .line {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 22px;
+}
+
+.summary .state {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-weight: 500;
+}
+
+.summary .state.idle .codicon-pass {
+  color: var(--ok);
+}
+
+.summary .state.idle .codicon-warning {
+  color: var(--error);
+}
+
+.link-button {
+  padding: 0;
+  color: var(--vscode-textLink-foreground);
+  background: none;
+  border: none;
+  font: inherit;
+  cursor: pointer;
+}
+
+.link-button:hover {
+  text-decoration: underline;
+}
+
+.progress {
+  position: relative;
+  height: 4px;
+  overflow: hidden;
+  background: var(--hover);
+  border-radius: 2px;
+}
+
+.progress .bar {
+  height: 100%;
+  background: var(--vscode-progressBar-background, var(--vscode-focusBorder));
+  border-radius: 2px;
+  transition: width 0.2s;
+}
+
+.progress.indeterminate .bar {
+  position: absolute;
+  width: 30%;
+  animation: slide 1.2s ease-in-out infinite;
+}
+
+@keyframes slide {
+  from {
+    left: -30%;
+  }
+
+  to {
+    left: 100%;
+  }
+}
+
+.chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding: 8px 14px;
+}
+
+.chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 24px;
+  padding: 0 10px;
+  color: var(--muted);
+  background: transparent;
+  border: 1px solid var(--field-border);
+  border-radius: 12px;
+  font: inherit;
+  cursor: pointer;
+}
+
+.chip:hover {
+  background: var(--hover);
+}
+
+.chip.on {
+  color: var(--vscode-foreground);
+  background: color-mix(in srgb, var(--vscode-focusBorder) 14%, transparent);
+  border-color: color-mix(in srgb, var(--vscode-focusBorder) 55%, transparent);
+}
+
+.chip .count {
+  padding: 0 6px;
+  background: var(--hover);
+  border-radius: 8px;
+  font-size: 0.85em;
+}
+
+.chip-failed.on {
+  background: color-mix(in srgb, var(--error) 13%, transparent);
+  border-color: color-mix(in srgb, var(--error) 50%, transparent);
+}
+
+.list {
+  flex: 1;
+  overflow-y: auto;
+  padding-bottom: 6px;
+}
+
+.row {
+  display: grid;
+  grid-template-columns: 26px minmax(0, 1fr) minmax(120px, 34%);
+  align-items: center;
+  gap: 10px;
+  min-height: 40px;
+  padding: 3px 14px;
+  border-bottom: 1px solid color-mix(in srgb, var(--vscode-foreground) 5%, transparent);
+}
+
+.row:hover {
+  background: var(--hover);
+}
+
+.row.openable {
+  cursor: pointer;
+}
+
+.kind {
+  display: grid;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  border-radius: 7px;
+}
+
+.kind.up {
+  color: var(--up);
+  background: color-mix(in srgb, var(--up) 15%, transparent);
+}
+
+.kind.down {
+  color: var(--down);
+  background: color-mix(in srgb, var(--down) 15%, transparent);
+}
+
+.kind.del {
+  color: var(--del);
+  background: color-mix(in srgb, var(--del) 14%, transparent);
+}
+
+.kind.misc {
+  color: var(--muted);
+  background: var(--hover);
+}
+
+.what {
+  min-width: 0;
+}
+
+.what .name,
+.what .where {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.what .name {
+  font-weight: 500;
+}
+
+.what .where {
+  color: var(--muted);
+  font-size: 0.88em;
+}
+
+.status {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 6px;
+  min-width: 0;
+  color: var(--muted);
+  font-size: 0.92em;
+}
+
+.status.running {
+  gap: 8px;
+}
+
+.status.running .progress {
+  flex: 1;
+  max-width: 160px;
+}
+
+.status .pct {
+  width: 36px;
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+}
+
+.status.done .codicon {
+  color: var(--ok);
+}
+
+.status.failed {
+  color: var(--error);
+}
+
+.status.failed .err {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.icon-btn {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  color: inherit;
+  background: transparent;
+  border: none;
+  border-radius: 4px;
+  opacity: 0;
+  cursor: pointer;
+}
+
+.row:hover .icon-btn,
+.icon-btn:focus-visible {
+  opacity: 0.85;
+}
+
+.icon-btn:hover {
+  background: var(--hover);
+}
+
+.empty {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 20px;
+  color: var(--muted);
+  text-align: center;
+}
+
+.empty .codicon {
+  font-size: 28px;
+  opacity: 0.6;
+}
+
+.empty p {
+  max-width: 320px;
+  margin: 0;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .progress .bar,
+  .progress.indeterminate .bar {
+    animation: none;
+    transition: none;
+  }
+}

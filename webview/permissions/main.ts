@@ -1,24 +1,49 @@
 import './style.css';
-import { h, vscode } from '../shared/dom';
+import { h, icon, vscode } from '../shared/dom';
 import type { PermissionsToHost, PermissionsToWebview } from '../shared/protocol';
 import { bit, parseOctal, toOctal, toggleLine } from './mode';
 
 const post = (m: PermissionsToHost) => vscode.postMessage(m);
 
-const ROWS = ['Owner', 'Group', 'Others'];
-const COLS = ['R', 'W', 'X'];
-const COL_TITLES = ['Read', 'Write', 'Execute'];
+const ROWS: [string, string][] = [
+  ['Owner', 'account'],
+  ['Group', 'organization'],
+  ['Others', 'globe'],
+];
+const COLS = ['Read', 'Write', 'Execute'];
+/** Common modes, files first (PhpStorm users mostly pick one of these). */
+const PRESETS: [string, string][] = [
+  ['644', 'Files'],
+  ['664', 'Group-writable files'],
+  ['600', 'Private files'],
+  ['755', 'Folders, scripts'],
+  ['775', 'Group-writable folders'],
+  ['700', 'Private folders'],
+];
 
 let mode = 0o644;
 let recursive = false;
 const app = document.getElementById('app') as HTMLElement;
-const boxes: HTMLInputElement[][] = [];
+const cells: HTMLButtonElement[][] = [];
 let octal: HTMLInputElement;
 let okButton: HTMLButtonElement;
+let symbolic: HTMLElement;
+let presetButtons: HTMLButtonElement[] = [];
 
-/** Updates the checkboxes (and, unless the user is typing in it, the Octal field) from `mode`. */
+const symbolicOf = (m: number) =>
+  [0, 1, 2].map((r) => ['r', 'w', 'x'].map((ch, c) => ((m & bit(r, c)) !== 0 ? ch : '-')).join('')).join('');
+
+/** Updates the toggles, the preview and (unless the user is typing in it) the Octal field from `mode`. */
 function sync(fromOctalField = false): void {
-  ROWS.forEach((_, r) => COLS.forEach((_, c) => (boxes[r][c].checked = (mode & bit(r, c)) !== 0)));
+  ROWS.forEach((_, r) =>
+    COLS.forEach((_, c) => {
+      const on = (mode & bit(r, c)) !== 0;
+      cells[r][c].classList.toggle('on', on);
+      cells[r][c].setAttribute('aria-pressed', String(on));
+    }),
+  );
+  symbolic.textContent = `${symbolicOf(mode)}  ·  ${toOctal(mode)}`;
+  for (const b of presetButtons) b.classList.toggle('on', parseOctal(b.dataset.mode ?? '') === (mode & 0o777) && mode <= 0o777);
   if (!fromOctalField) {
     octal.value = toOctal(mode);
     octal.classList.remove('invalid');
@@ -33,21 +58,33 @@ const ok = () => {
 const cancel = () => post({ type: 'cancel' });
 
 function render(title: string, hasDirs: boolean): void {
-  const headerButton = (label: string, cells: number[], titleText: string) =>
-    h('button', { class: 'button header', title: titleText, on: { click: () => ((mode = toggleLine(mode, cells)), sync()) } }, label);
+  const colHeader = (label: string, c: number) =>
+    h('button', { class: 'col-head', title: `Toggle ${label.toLowerCase()} for everyone`, on: { click: () => ((mode = toggleLine(mode, ROWS.map((_, r) => bit(r, c)))), sync()) } }, label);
 
-  const grid = h('div', { class: 'grid', role: 'grid' }, h('span'));
-  COLS.forEach((label, c) => grid.append(headerButton(label, ROWS.map((_, r) => bit(r, c)), `Toggle ${COL_TITLES[c].toLowerCase()} for everyone`)));
-  ROWS.forEach((label, r) => {
-    grid.append(headerButton(label, COLS.map((_, c) => bit(r, c)), `Toggle all permissions for ${label.toLowerCase()}`));
-    boxes[r] = COLS.map((_, c) => {
-      const box = h('input', {
-        type: 'checkbox',
-        'aria-label': `${label} ${COL_TITLES[c].toLowerCase()}`,
-        on: { change: (e) => ((mode = (e.target as HTMLInputElement).checked ? mode | bit(r, c) : mode & ~bit(r, c)), sync()) },
-      });
-      grid.append(h('span', { class: 'cell' }, box));
-      return box;
+  const grid = h('div', { class: 'grid', role: 'group', 'aria-label': 'Permissions' }, h('span'), ...COLS.map(colHeader));
+  ROWS.forEach(([label, ic], r) => {
+    grid.append(
+      h(
+        'button',
+        { class: 'row-head', title: `Toggle all permissions for ${label.toLowerCase()}`, on: { click: () => ((mode = toggleLine(mode, COLS.map((_, c) => bit(r, c)))), sync()) } },
+        icon(ic),
+        label,
+      ),
+    );
+    cells[r] = COLS.map((col, c) => {
+      const cell = h(
+        'button',
+        {
+          class: 'cell',
+          'aria-label': `${label} ${col.toLowerCase()}`,
+          'aria-pressed': 'false',
+          on: { click: () => ((mode ^= bit(r, c)), sync()) },
+        },
+        icon('check'),
+        col,
+      );
+      grid.append(cell);
+      return cell;
     });
   });
 
@@ -56,6 +93,7 @@ function render(title: string, hasDirs: boolean): void {
     id: 'octal',
     maxlength: '4',
     spellcheck: 'false',
+    'aria-label': 'Octal mode',
     on: {
       input: () => {
         const m = parseOctal(octal.value);
@@ -69,21 +107,28 @@ function render(title: string, hasDirs: boolean): void {
     },
   });
   okButton = h('button', { class: 'button primary', on: { click: ok } }, 'OK');
+  symbolic = h('span', { class: 'symbolic', 'aria-live': 'polite' });
+  presetButtons = PRESETS.map(([m, hint]) =>
+    h('button', { class: 'preset', 'data-mode': m, title: hint, on: { click: () => ((mode = parseOctal(m)!), sync()) } }, m),
+  );
+
+  const recursiveSwitch = hasDirs
+    ? h(
+        'label',
+        { class: 'switch-row' },
+        h('span', { class: 'txt' }, h('span', {}, 'Apply to everything inside'), h('span', { class: 'hint' }, 'Files and folders in the selected folders get the same mode.')),
+        h('span', { class: 'switch' }, h('input', { type: 'checkbox', role: 'switch', on: { change: (e) => (recursive = (e.target as HTMLInputElement).checked) } }), h('span', { class: 'track' })),
+      )
+    : null;
 
   app.replaceChildren(
     h(
       'div',
       { class: 'dialog', role: 'dialog', 'aria-label': title },
-      h('h1', {}, title),
+      h('div', { class: 'head' }, h('span', { class: 'tile' }, icon('key')), h('div', {}, h('h1', {}, title), symbolic)),
       grid,
-      h('div', { class: 'octal' }, h('label', { for: 'octal' }, 'Octal:'), octal),
-      hasDirs &&
-        h(
-          'label',
-          { class: 'recursive' },
-          h('input', { type: 'checkbox', on: { change: (e) => (recursive = (e.target as HTMLInputElement).checked) } }),
-          'Apply to everything inside folders',
-        ),
+      h('div', { class: 'octal-row' }, h('label', { for: 'octal' }, 'Octal'), octal, h('div', { class: 'presets', role: 'group', 'aria-label': 'Common modes' }, ...presetButtons)),
+      recursiveSwitch,
       h('div', { class: 'actions' }, h('button', { class: 'button', on: { click: cancel } }, 'Cancel'), okButton),
     ),
   );

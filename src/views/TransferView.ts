@@ -1,98 +1,89 @@
 import * as vscode from 'vscode';
 import type { TaskInfo, TransferQueue } from '../core/TransferQueue';
+import { webviewHtml } from '../webviews/html';
+import type { TransfersToHost, TransfersToWebview, UiTransfer } from '../../webview/shared/protocol';
 
-const ICONS: Record<TaskInfo['status'], [string, string?]> = {
-  queued: ['clock'],
-  running: ['sync~spin'],
-  done: ['pass', 'testing.iconPassed'],
-  failed: ['error', 'testing.iconFailed'],
-  cancelled: ['circle-slash', 'disabledForeground'],
-};
+/** Rows sent to the view (the queue keeps up to 500 finished tasks). */
+const MAX_ROWS = 300;
 
-const ARROWS: Record<TaskInfo['kind'], string> = {
-  upload: '↑',
-  download: '↓',
-  delete: '✕',
-  mkdir: '+',
-  rename: '→',
-  chmod: '⚙',
-  copy: '⧉',
-};
-
-const formatBytes = (n: number): string => {
-  if (n < 1024) return `${n} B`;
-  if (n < 1024 * 1024) return `${(n / 1024).toFixed(1)} KB`;
-  return `${(n / 1024 / 1024).toFixed(1)} MB`;
-};
-
-const shortPath = (p: string): string => {
-  const parts = p.split(/[\\/]/).filter(Boolean);
-  return parts.length > 3 ? `…/${parts.slice(-3).join('/')}` : p;
-};
-
-/** PhpStorm "File Transfer" tool window: every operation with direction, status, progress and error. */
-export class TransferView implements vscode.TreeDataProvider<TaskInfo>, vscode.Disposable {
-  private readonly emitter = new vscode.EventEmitter<TaskInfo | undefined>();
-  readonly onDidChangeTreeData = this.emitter.event;
-  private readonly view: vscode.TreeView<TaskInfo>;
+/**
+ * PhpStorm "File Transfer" tool window: every operation with direction, status, progress and error. A webview view
+ * (webview/transfers) for the progress bars, filters and summary a tree view cannot show.
+ */
+export class TransferView implements vscode.WebviewViewProvider, vscode.Disposable {
+  private view?: vscode.WebviewView;
   private readonly disposables: vscode.Disposable[] = [];
-  private refreshTimer?: NodeJS.Timeout;
+  private refreshTimer?: ReturnType<typeof setTimeout>;
 
-  constructor(private readonly queue: TransferQueue) {
-    this.view = vscode.window.createTreeView('iremote.transfers', { treeDataProvider: this });
-    this.disposables.push(this.view, this.emitter);
+  constructor(
+    private readonly context: vscode.ExtensionContext,
+    private readonly queue: TransferQueue,
+  ) {
+    this.disposables.push(vscode.window.registerWebviewViewProvider('iremote.transfers', this, { webviewOptions: { retainContextWhenHidden: true } }));
     const schedule = () => {
       if (this.refreshTimer) return;
       this.refreshTimer = setTimeout(() => {
         this.refreshTimer = undefined;
-        this.emitter.fire(undefined);
-        this.updateBadge();
+        this.update();
       }, 150);
     };
     queue.on('changed', schedule);
     queue.on('idle', schedule);
-    this.disposables.push(new vscode.Disposable(() => {
-      queue.off('changed', schedule);
-      queue.off('idle', schedule);
-    }));
-  }
-
-  private updateBadge(): void {
-    const pending = this.queue.pendingCount;
-    this.view.badge = pending ? { value: pending, tooltip: `${pending} transfer(s) in progress` } : undefined;
-  }
-
-  getTreeItem(t: TaskInfo): vscode.TreeItem {
-    const item = new vscode.TreeItem(`${ARROWS[t.kind]} ${shortPath(t.target)}`);
-    const [icon, color] = ICONS[t.status];
-    item.iconPath = new vscode.ThemeIcon(icon, color ? new vscode.ThemeColor(color) : undefined);
-    const time = new Date(t.finishedAt ?? t.startedAt ?? t.queuedAt).toLocaleTimeString();
-    const progress = t.status === 'running' && t.total ? ` ${Math.round((t.bytes / t.total) * 100)}%` : '';
-    item.description = `${t.serverName} · ${time}${progress}${t.error ? ` · ${t.error}` : ''}`;
-    const duration = t.startedAt && t.finishedAt ? `${((t.finishedAt - t.startedAt) / 1000).toFixed(2)} s` : '';
-    item.tooltip = new vscode.MarkdownString(
-      [
-        `**${t.kind}** — ${t.status}`,
-        `From: \`${t.source}\``,
-        `To: \`${t.target}\``,
-        `Server: ${t.serverName}`,
-        t.total ? `Size: ${formatBytes(t.total)}` : '',
-        duration ? `Duration: ${duration}` : '',
-        t.error ? `Error: ${t.error}` : '',
-      ]
-        .filter(Boolean)
-        .join('\n\n'),
+    this.disposables.push(
+      new vscode.Disposable(() => {
+        queue.off('changed', schedule);
+        queue.off('idle', schedule);
+      }),
     );
-    if (t.kind === 'upload' && t.status !== 'failed') {
-      item.command = { command: 'vscode.open', title: 'Open', arguments: [vscode.Uri.file(t.source)] };
-    } else if (t.kind === 'download' && t.status === 'done') {
-      item.command = { command: 'vscode.open', title: 'Open', arguments: [vscode.Uri.file(t.target)] };
-    }
-    return item;
   }
 
-  getChildren(parent?: TaskInfo): TaskInfo[] {
-    return parent ? [] : [...this.queue.tasks];
+  resolveWebviewView(view: vscode.WebviewView): void {
+    this.view = view;
+    view.webview.options = { enableScripts: true, localResourceRoots: [vscode.Uri.joinPath(this.context.extensionUri, 'dist', 'webview')] };
+    view.webview.html = webviewHtml(view.webview, this.context.extensionUri, 'transfers', 'File Transfer');
+    const sub = view.webview.onDidReceiveMessage((m: TransfersToHost) => void this.onMessage(m));
+    view.onDidDispose(() => {
+      sub.dispose();
+      this.view = undefined;
+    });
+    this.update();
+  }
+
+  private openUri(t: TaskInfo): vscode.Uri | undefined {
+    if (t.kind === 'upload' && t.status !== 'failed') return vscode.Uri.file(t.source);
+    if (t.kind === 'download' && t.status === 'done') return vscode.Uri.file(t.target);
+    return undefined;
+  }
+
+  private update(): void {
+    const pending = this.queue.pendingCount;
+    if (!this.view) return;
+    this.view.badge = pending ? { value: pending, tooltip: `${pending} transfer(s) in progress` } : undefined;
+    const tasks: UiTransfer[] = this.queue.tasks
+      .slice(-MAX_ROWS)
+      .reverse()
+      .map((t) => ({ ...t, openable: !!this.openUri(t) }));
+    const msg: TransfersToWebview = { type: 'tasks', tasks, isMac: process.platform === 'darwin' };
+    void this.view.webview.postMessage(msg);
+  }
+
+  private async onMessage(m: TransfersToHost): Promise<void> {
+    switch (m.type) {
+      case 'ready':
+        return this.update();
+      case 'open': {
+        const t = this.queue.tasks.find((x) => x.id === m.id);
+        const uri = t && this.openUri(t);
+        if (uri) await vscode.commands.executeCommand('vscode.open', uri);
+        return;
+      }
+      case 'cancel':
+        return this.queue.cancel(m.serverId);
+      case 'clear':
+        return this.queue.clearFinished();
+      case 'copy':
+        return vscode.env.clipboard.writeText(m.text);
+    }
   }
 
   dispose(): void {

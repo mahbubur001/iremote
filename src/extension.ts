@@ -140,7 +140,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<TestAp
     config,
     servers,
     tree,
-    new TransferView(queue),
+    new TransferView(context, queue),
     new StatusBar(config, queue),
     new Decorations(config),
     new AutoUploader(config, deployer),

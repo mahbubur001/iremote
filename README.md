@@ -29,11 +29,11 @@ dialogs as PhpStorm's **Deployment** settings and **Remote Host** tool window.
 | Use Rsync for upload / download | ✓ folder transfers to SFTP servers with key / agent / `~/.ssh/config` login |
 | Upload to a group of servers | ✓ **Upload to Several Servers…** (multi-select, remembered per project) |
 | Open in Browser (web path) | ✓ **Open in Browser**, and **Open in Browser** / **Copy Web URL** in Remote Host |
-| Sync with Deployed to… | ✓ side-by-side dialog with per-file direction; files deleted on one side are shown as deleted and the delete is proposed; **Sync with Local…** from a Remote Host folder |
+| Sync with Deployed to… | ✓ folder-grouped comparison with filter chips, per-file action menu and bulk actions (→ ← S Del); files deleted on one side are shown as deleted and the delete is proposed; **Sync with Local…** from a Remote Host folder |
 | Remote Host tool window | ✓ PhpStorm / IntelliJ layout: server switcher, path bar, Size / Modified / Permissions columns, mapped / unmapped / excluded rows, speed search (just type), IntelliJ-ordered context menu, inline rename and New ▸ File / Directory, **Select Opened File**; browse, edit, create, rename (F2 / ⇧F6), delete, chmod, copy / cut / paste / duplicate (⌘C ⌘X ⌘V; between servers too), drag & drop inside the view (asks before replacing); from the Explorer: ⌘C → ⌘V, or drag with **Shift** held; **Add Server as Workspace Folder** |
 | Edit remote file | ✓ native editor via the `iremote://` file system; saving writes to the server |
 | Notify about remote changes | ✓ open remote files are re-checked when VS Code regains focus; open local files changed on the default server get a Compare / Download notice |
-| File Transfer tool window | ✓ panel with direction, progress, duration and errors; **Cancel Pending Transfers**, **Disconnect All Servers**, **Forget Saved Credentials…** |
+| File Transfer tool window | ✓ panel with overall progress and speed, All / Active / Failed / Done filters, per-operation direction, progress, duration and errors; **Cancel Pending Transfers** (per server too), **Clear Finished**, **Disconnect All Servers**, **Forget Saved Credentials…** |
 | Tools \| Start SSH Session… | ✓ **Start SSH Session…** lists your iRemote SFTP servers (project and global) and `~/.ssh/config` hosts; also **SSH Session…** in the terminal's new-terminal dropdown and **Open SSH Session Here** in Remote Host |
 
 ### Security

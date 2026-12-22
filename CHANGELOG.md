@@ -1,5 +1,17 @@
 # Changelog
 
+## 1.6.0
+
+- **Redesigned Sync with Deployed**: files grouped by folder, colored filter chips with counts, a path filter, the
+  action picked from a small menu (or →, ←, S, Del for the selection), bulk actions for selected files, newer sides
+  highlighted, an open button per side (clicking a row only selects it), a footer that sums up the uploads /
+  downloads / deletes and shows progress while synchronizing. Narrow editors keep the file names readable.
+- **Redesigned File Transfer panel**: a summary with overall progress and transfer speed, Cancel (per server when
+  several are busy) and Clear finished, All / Active / Failed / Done filters, and one row per operation with its
+  direction, folder, server, a live progress bar or the error (with a copy button).
+- **Redesigned Change Permissions**: Read / Write / Execute toggles per owner, group and others, a live `rw-r--r--`
+  preview, common modes (644, 664, 600, 755, 775, 700) and a switch for applying to everything inside folders.
+
 ## 1.5.1
 
 - Remote Host view options (Show Size / Date / Permissions) are kept in memory and saved in the background, so a
