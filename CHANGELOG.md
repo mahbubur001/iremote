@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.7.1
+
+- 1.7.0 was not published (a release check failed on a timing-dependent test); 1.7.1 contains everything listed
+  under 1.7.0.
+
 ## 1.7.0
 
 The extension is now listed as **Deployment & Remote Host** (still iRemote, id `itemcoder.iremote`). This release adds

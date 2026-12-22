@@ -64,7 +64,10 @@ writeFileSync(
     {
       version: 1,
       defaultServer: 'local',
-      servers: [{ id: 'local', name: 'E2E Local', type: 'local', host: '', rootPath: localServerRoot.split('\\').join('/'), mappings: [] }],
+      // Only task-src is mapped (the upload task test); the server's own entries stay unmapped.
+      servers: [
+        { id: 'local', name: 'E2E Local', type: 'local', host: '', rootPath: localServerRoot.split('\\').join('/'), mappings: [{ local: 'task-src', remote: '/task-dst', web: '/' }] },
+      ],
     },
     null,
     2,

@@ -2,7 +2,7 @@
   "name": "iremote",
   "displayName": "Deployment & Remote Host",
   "description": "PhpStorm-style deployment for VS Code: SFTP, FTP, FTPS, WebDAV and local servers with path mappings, auto-upload, Remote Host browser, direct remote editing, sync and compare.",
-  "version": "1.7.0",
+  "version": "1.7.1",
   "publisher": "itemcoder",
   "license": "MIT",
   "repository": {
