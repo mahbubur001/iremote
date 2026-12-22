@@ -7,9 +7,22 @@
   "properties": {
     "$schema": { "type": "string" },
     "version": { "const": 1 },
-    "defaultServer": { "type": "string", "description": "Id of the default server (target of automatic upload)." },
+    "defaultServer": { "type": "string", "description": "Id of the default server or server group (target of automatic upload)." },
     "options": { "$ref": "#/definitions/options" },
     "servers": { "type": "array", "items": { "$ref": "#/definitions/server" } },
+    "groups": {
+      "type": "array",
+      "description": "Server groups: deployment to a group goes to every member server.",
+      "items": {
+        "type": "object",
+        "required": ["id", "name", "servers"],
+        "properties": {
+          "id": { "type": "string", "pattern": "^[A-Za-z0-9._-]+$" },
+          "name": { "type": "string" },
+          "servers": { "type": "array", "items": { "type": "string" }, "description": "Member server ids." }
+        }
+      }
+    },
     "globalServerData": {
       "type": "object",
       "description": "Mappings for servers shared across projects, keyed by server id.",

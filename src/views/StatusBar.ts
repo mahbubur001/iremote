@@ -58,12 +58,14 @@ export class StatusBar implements vscode.Disposable {
       this.transfers.hide();
       return;
     }
-    const def = this.config.defaultServer(project);
+    const targets = this.config.defaultServers(project);
+    const group = this.config.defaultGroup(project);
+    const name = group ? `${group.name} (${targets.length})` : targets[0]?.name;
     const mode = project.config.options.autoUpload;
-    const auto = def && mode !== 'never';
-    this.server.text = `$(${auto ? 'cloud-upload' : 'cloud'}) ${def ? def.name : 'No default server'}`;
+    const auto = targets.length > 0 && mode !== 'never';
+    this.server.text = `$(${auto ? 'cloud-upload' : 'cloud'}) ${name ?? 'No default server'}`;
     this.server.tooltip = new vscode.MarkdownString(
-      `**iRemote** — ${project.folder.name}\n\nDefault server: ${def ? def.name : '—'}\n\nAutomatic upload: ${
+      `**iRemote** — ${project.folder.name}\n\nDefault ${group ? `server group: ${group.name} — ${targets.map((s) => s.name).join(', ') || 'no servers'}` : `server: ${name ?? '—'}`}\n\nAutomatic upload: ${
         mode === 'always' ? 'Always' : mode === 'onExplicitSave' ? 'On explicit save' : 'Never'
       }\n\nClick to change the default server.`,
     );

@@ -8,6 +8,7 @@ import {
   type ProjectConfigFile,
   type ProjectServerData,
   type ServerConfig,
+  type ServerGroup,
   type ServerType,
 } from './schema';
 
@@ -138,6 +139,16 @@ export const normalizeProjectConfig = (raw: unknown, errors: string[] = []): Pro
     seen.add(server.id);
     servers.push(server);
   });
+  const groups: ServerGroup[] = [];
+  for (const g of (Array.isArray(v.groups) ? v.groups : []).filter(isObj)) {
+    const id = optStr(g.id);
+    if (!id || !/^[A-Za-z0-9._-]+$/.test(id) || seen.has(id)) {
+      errors.push(`Server group "${String(g.name ?? g.id ?? '')}" needs a unique id (letters, digits, . _ -); skipped.`);
+      continue;
+    }
+    seen.add(id);
+    groups.push({ id, name: str(g.name, id) || id, servers: [...new Set(strList(g.servers))] });
+  }
   const globalServerData: Record<string, ProjectServerData> = {};
   if (isObj(v.globalServerData)) {
     for (const [id, data] of Object.entries(v.globalServerData)) globalServerData[id] = normServerData(data);
@@ -148,6 +159,7 @@ export const normalizeProjectConfig = (raw: unknown, errors: string[] = []): Pro
     defaultServer: optStr(v.defaultServer),
     options: normalizeOptions(v.options, errors),
     servers,
+    groups: groups.length ? groups : undefined,
     globalServerData,
   };
 };

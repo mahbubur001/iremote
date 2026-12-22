@@ -19,6 +19,7 @@ const mod = isMac ? 'Meta' : 'Control';
 const base = mkdtempSync(join(tmpdir(), 'iremote-ui-'));
 const workspace = join(base, 'project');
 const serverRoot = join(base, 'server').split('\\').join('/');
+const mirrorRoot = join(base, 'mirror').split('\\').join('/');
 const userData = join(base, 'user-data');
 
 const write = (path: string, data = 'x') => {
@@ -103,6 +104,7 @@ describe('webviews in VS Code', { timeout: 240_000 }, () => {
     write(join(serverRoot, 'site', 'robots.txt'), 'User-agent: *');
     write(join(serverRoot, 'site', 'about.php'), '<?php // about');
     mkdirSync(join(serverRoot, 'site', 'assets'), { recursive: true });
+    mkdirSync(mirrorRoot, { recursive: true });
     if (process.platform !== 'win32') symlinkSync('assets', join(serverRoot, 'site', 'current'));
     write(join(workspace, 'hello.php'), '<?php echo 1;');
     write(join(workspace, 'notes.txt'), 'notes');
@@ -112,7 +114,10 @@ describe('webviews in VS Code', { timeout: 240_000 }, () => {
       version: 1,
       defaultServer: 'local',
       options: { keepMergeBase: true },
-      servers: [{ id: 'local', name: 'UI Local', type: 'local', host: '', rootPath: serverRoot, mappings: [{ local: '', remote: '/site', web: '/' }] }],
+      servers: [
+        { id: 'local', name: 'UI Local', type: 'local', host: '', rootPath: serverRoot, mappings: [{ local: '', remote: '/site', web: '/' }] },
+        { id: 'mirror', name: 'Mirror', type: 'local', host: '', rootPath: mirrorRoot, mappings: [{ local: '', remote: '/', web: '/' }] },
+      ],
     }));
     write(join(userData, 'User', 'settings.json'), JSON.stringify({
       'window.dialogStyle': 'custom',
@@ -458,6 +463,44 @@ describe('webviews in VS Code', { timeout: 240_000 }, () => {
       await shot('confirm-upload');
       await answerDialog('Upload');
       await eventually(() => existsSync(join(serverRoot, 'site', 'confirm.txt')), 'uploaded after confirming');
+    });
+
+    it('a server group as default server: uploads go to every member', async () => {
+      await win.locator('.tab', { hasText: 'Deployment' }).first().click();
+      await st.locator('.group-label button[title="New server group"]').click();
+      const name = st.locator('.page-head .server-name');
+      await name.fill('Cluster');
+      await st.locator('.member', { hasText: 'Mirror' }).locator('input').check();
+      if (!(await st.locator('.member', { hasText: 'UI Local' }).locator('input').isChecked())) await st.locator('.member', { hasText: 'UI Local' }).locator('input').check();
+      await st.locator('.page-head button[title="Use as default"]').click();
+      await shot('group-settings');
+      await st.locator('.footer button', { hasText: 'Apply' }).click();
+      const saved = () => JSON.parse(readFileSync(join(workspace, '.vscode', 'iremote.json'), 'utf8'));
+      await eventually(() => saved().groups?.[0]?.name === 'Cluster', 'the group is saved');
+      const group = saved().groups[0];
+      assert.deepEqual(group.servers, ['local', 'mirror']);
+      assert.equal(saved().defaultServer, group.id);
+      await win.locator('.statusbar-item', { hasText: 'Cluster (2)' }).waitFor();
+
+      writeFileSync(join(workspace, 'confirm.txt'), 'to the group');
+      await win.locator('.tab', { hasText: 'confirm.txt' }).first().click();
+      await win.keyboard.press(isMac ? 'Meta+Alt+Shift+D' : 'Control+Alt+Shift+D');
+      await win.locator('.quick-input-widget .monaco-list-row', { hasText: 'Upload to Default Server' }).waitFor();
+      await win.keyboard.type('1');
+      await win.locator('.monaco-dialog-box', { hasText: 'remote hosts "UI Local", "Mirror"' }).waitFor();
+      await answerDialog('Upload');
+      await eventually(
+        () => readFileSync(join(serverRoot, 'site', 'confirm.txt'), 'utf8') === 'to the group' && existsSync(join(mirrorRoot, 'confirm.txt')),
+        'uploaded to both members',
+      );
+
+      const rh = await openRemoteHost();
+      await rh.locator('.server-box').click();
+      const popup = rh.locator('.server-popup');
+      await popup.locator('.grp', { hasText: 'Cluster' }).waitFor();
+      await shot('group-switcher');
+      assert.deepEqual(await popup.locator('.srv .two > span:first-child').allTextContents().then((t) => t.map((x) => x.trim()).slice(0, 2)), ['UI Local', 'Mirror']);
+      await win.keyboard.press('Escape');
     });
   });
 });

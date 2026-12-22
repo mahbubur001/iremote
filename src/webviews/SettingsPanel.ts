@@ -183,6 +183,7 @@ export class SettingsPanel {
       name: p.folder.name,
       root: p.root,
       defaultServer: p.config.defaultServer,
+      groups: (p.config.groups ?? []).map((g) => ({ ...g, servers: [...g.servers] })),
       options: p.config.options,
       servers: config.servers(p).map(toUi),
     }));
@@ -367,6 +368,7 @@ export class SettingsPanel {
         const file: ProjectConfigFile = {
           version: 1,
           defaultServer: p.defaultServer,
+          groups: p.groups.length ? p.groups.map((g) => ({ id: g.id, name: g.name.trim() || g.id, servers: g.servers })) : undefined,
           options: p.options,
           servers: p.servers.filter((x) => x.scope === 'project').map(fromUi),
           globalServerData: Object.fromEntries(

@@ -113,7 +113,7 @@ export class RemoteHostTree implements vscode.WebviewViewProvider, vscode.Dispos
   get currentServer(): ResolvedServer | undefined {
     const all = this.config.uniqueServers();
     const sel = this.selectedServerId;
-    return all.find((s) => s.id === sel) ?? all.find((s) => s.project.config.defaultServer === s.id) ?? all[0];
+    return all.find((s) => s.id === sel) ?? all.find((s) => this.config.defaultServer(s.project)?.id === s.id) ?? all[0];
   }
 
   /** Lists again: one folder (and what is open below it), or everything with the server list when no node is given. */
@@ -325,7 +325,7 @@ export class RemoteHostTree implements vscode.WebviewViewProvider, vscode.Dispos
       address: addressOf(s),
       rootPath: s.rootPath || '/',
       scope: s.scope,
-      isDefault: s.project.config.defaultServer === s.id,
+      isDefault: this.config.defaultServer(s.project)?.id === s.id && !this.config.defaultGroup(s.project),
       connected: s.type === 'local' || this.servers.isConnected(s.id),
     }));
     const target = current && this.config.target(current);
@@ -335,6 +335,13 @@ export class RemoteHostTree implements vscode.WebviewViewProvider, vscode.Dispos
       current: current?.id,
       details: this.detailOptions(),
       root: current && target ? { path: posix.normalize(current.rootPath || '/'), mapped: target.mapper.hasMappings, web: !!current.webUrl, ssh: current.type === 'sftp' } : undefined,
+      groups: [
+        ...new Map(
+          this.config.projects.flatMap((p) =>
+            this.config.groups(p).filter((g) => g.servers.length).map((g) => [g.id, { id: g.id, name: g.name, isDefault: p.config.defaultServer === g.id, servers: g.servers.map((s) => s.id) }] as const),
+          ),
+        ).values(),
+      ],
       clipboard: this.clipboardFilled,
       isMac: process.platform === 'darwin',
     });

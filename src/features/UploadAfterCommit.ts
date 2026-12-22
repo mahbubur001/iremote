@@ -99,13 +99,13 @@ export class UploadAfterCommit implements vscode.Disposable {
     }
     for (const uris of byProject.values()) {
       const project = this.config.projectFor(uris[0])!;
-      const server = this.config.defaultServer(project)!;
+      const name = this.config.defaultName(project)!;
       if (project.config.options.uploadAfterCommit === 'ask') {
         const what = uris.length === 1 ? `"${vscode.workspace.asRelativePath(uris[0], false)}"` : `${uris.length} files`;
-        const choice = await vscode.window.showInformationMessage(`Committed ${what}. Upload to ${server.name}?`, 'Upload', 'Not Now');
+        const choice = await vscode.window.showInformationMessage(`Committed ${what}. Upload to ${name}?`, 'Upload', 'Not Now');
         if (choice !== 'Upload') continue;
       }
-      log.info(`Uploading ${uris.length} committed file(s) to ${server.name}`);
+      log.info(`Uploading ${uris.length} committed file(s) to ${name}`);
       await vscode.commands.executeCommand('iremote.uploadToDefault', uris[0], uris);
     }
   }

@@ -23,6 +23,14 @@ export interface ResolvedServer extends ServerConfig {
   project: Project;
 }
 
+/** A server group with its member servers that exist (in the group's order). */
+export interface ResolvedGroup {
+  id: string;
+  name: string;
+  servers: ResolvedServer[];
+  project: Project;
+}
+
 const emptyProjectConfig = (): ProjectConfigFile => ({ version: 1, options: defaultOptions(), servers: [], globalServerData: {} });
 
 export class ConfigStore implements vscode.Disposable {
@@ -174,9 +182,39 @@ export class ConfigStore implements vscode.Disposable {
     return folder ? this._projects.find((p) => p.folder.uri.toString() === folder.uri.toString()) : undefined;
   }
 
-  defaultServer(project: Project): ResolvedServer | undefined {
+  groups(project: Project): ResolvedGroup[] {
+    const servers = this.servers(project);
+    return (project.config.groups ?? []).map((g) => ({
+      id: g.id,
+      name: g.name,
+      project,
+      servers: g.servers.map((id) => servers.find((s) => s.id === id)).filter((s): s is ResolvedServer => !!s),
+    }));
+  }
+
+  /** The default group, when the project's default "server" is a server group. */
+  defaultGroup(project: Project): ResolvedGroup | undefined {
     const id = project.config.defaultServer;
-    return id ? this.servers(project).find((s) => s.id === id) : undefined;
+    return id ? this.groups(project).find((g) => g.id === id) : undefined;
+  }
+
+  /** Where "to the default server" uploads go: the default server, or every member of the default group. */
+  defaultServers(project: Project): ResolvedServer[] {
+    const group = this.defaultGroup(project);
+    if (group) return group.servers;
+    const id = project.config.defaultServer;
+    const server = id ? this.servers(project).find((s) => s.id === id) : undefined;
+    return server ? [server] : [];
+  }
+
+  /** The default server for single-server actions (compare, download, browse): with a default group, its first member. */
+  defaultServer(project: Project): ResolvedServer | undefined {
+    return this.defaultServers(project)[0];
+  }
+
+  /** Name of the default server or group, for menus and the status bar. */
+  defaultName(project: Project): string | undefined {
+    return this.defaultGroup(project)?.name ?? this.defaultServer(project)?.name;
   }
 
   target(server: ResolvedServer): DeploymentTarget {
@@ -196,7 +234,10 @@ export class ConfigStore implements vscode.Disposable {
     // Keep only mapping data for global servers that still exist.
     const globalIds = new Set(this.global.servers.map((s) => s.id));
     clean.globalServerData = Object.fromEntries(Object.entries(clean.globalServerData ?? {}).filter(([id]) => globalIds.has(id)));
-    if (clean.defaultServer && !clean.servers.some((s) => s.id === clean.defaultServer) && !globalIds.has(clean.defaultServer)) {
+    const known = (id: string) => clean.servers.some((s) => s.id === id) || globalIds.has(id);
+    // Groups keep only members that still exist.
+    clean.groups = clean.groups?.map((g) => ({ ...g, servers: g.servers.filter(known) }));
+    if (clean.defaultServer && !known(clean.defaultServer) && !clean.groups?.some((g) => g.id === clean.defaultServer)) {
       clean.defaultServer = undefined;
     }
     const created = !(await fs.stat(project.configUri.fsPath).then(() => true, () => false));

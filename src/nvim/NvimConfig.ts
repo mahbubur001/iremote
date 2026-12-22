@@ -157,9 +157,13 @@ export class NvimConfig implements ServerSource {
     return this.uniqueServers().find((s) => s.id === id);
   }
 
+  /** The default server; with a server group as default (set up in VS Code), its first member. */
   defaultServer(project: NvimProject): NvimServer | undefined {
     const id = project.config.defaultServer;
-    return id ? this.servers(project).find((s) => s.id === id) : undefined;
+    if (!id) return undefined;
+    const servers = this.servers(project);
+    const group = project.config.groups?.find((g) => g.id === id);
+    return group ? group.servers.map((m) => servers.find((s) => s.id === m)).find((s) => !!s) : servers.find((s) => s.id === id);
   }
 
   target(server: NvimServer): DeploymentTarget {

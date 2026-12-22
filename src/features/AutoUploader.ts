@@ -39,14 +39,12 @@ export class AutoUploader implements vscode.Disposable {
     this.rewatch();
   }
 
-  /** Default server target for a local file if auto-upload applies to it. */
-  private targetFor(uri: vscode.Uri): { project: Project; server: ResolvedServer; target: DeploymentTarget } | undefined {
-    if (uri.scheme !== 'file') return undefined;
+  /** Targets of automatic upload for a local file: the default server, or every member of the default group. */
+  private targetsFor(uri: vscode.Uri): { project: Project; server: ResolvedServer; target: DeploymentTarget }[] {
+    if (uri.scheme !== 'file') return [];
     const project = this.config.projectFor(uri);
-    if (!project || project.config.options.autoUpload === 'never') return undefined;
-    const server = this.config.defaultServer(project);
-    if (!server) return undefined;
-    return { project, server, target: this.config.target(server) };
+    if (!project || project.config.options.autoUpload === 'never') return [];
+    return this.config.defaultServers(project).map((server) => ({ project, server, target: this.config.target(server) }));
   }
 
   isEnabled(project: Project): boolean {
@@ -60,10 +58,10 @@ export class AutoUploader implements vscode.Disposable {
     this.editorSaves.set(doc.uri.fsPath, Date.now());
     // A watcher event queued before this save (e.g. the file was just written) would upload it a second time.
     this.cancelPendingWatch(doc.uri.fsPath);
-    const hit = this.targetFor(doc.uri);
-    if (!hit) return;
-    if (hit.project.config.options.autoUpload === 'onExplicitSave' && reason !== vscode.TextDocumentSaveReason.Manual) return;
-    await this.upload(hit.target, [doc.uri.fsPath]);
+    const hits = this.targetsFor(doc.uri);
+    if (!hits.length) return;
+    if (hits[0].project.config.options.autoUpload === 'onExplicitSave' && reason !== vscode.TextDocumentSaveReason.Manual) return;
+    await Promise.all(hits.map((hit) => this.upload(hit.target, [doc.uri.fsPath])));
   }
 
   private async upload(target: DeploymentTarget, paths: string[]): Promise<void> {
@@ -98,10 +96,10 @@ export class AutoUploader implements vscode.Disposable {
 
   private async onCreated(files: readonly vscode.Uri[]): Promise<void> {
     for (const uri of files) {
-      const hit = this.targetFor(uri);
-      if (!hit || hit.project.config.options.autoUpload !== 'always') continue;
+      const hits = this.targetsFor(uri);
+      if (!hits.length || hits[0].project.config.options.autoUpload !== 'always') continue;
       this.editorSaves.set(uri.fsPath, Date.now());
-      await this.upload(hit.target, [uri.fsPath]);
+      await Promise.all(hits.map((hit) => this.upload(hit.target, [uri.fsPath])));
     }
   }
 
@@ -119,18 +117,19 @@ export class AutoUploader implements vscode.Disposable {
     for (const uri of files) {
       const isDir = this.pendingDeleteTypes.get(uri.fsPath);
       this.pendingDeleteTypes.delete(uri.fsPath);
-      const hit = this.targetFor(uri);
-      if (!hit || !hit.project.config.options.deleteRemoteOnLocalDelete) continue;
-      if (external && hit.project.config.options.skipExternalChanges) continue;
       // A download renames its temporary file over the target: neither path was deleted by the user.
       if (this.deployer.isOwnLocalWrite(uri.fsPath)) continue;
-      const remote = hit.target.mapper.toRemote(uri.fsPath);
-      if (!remote || hit.target.mapper.isLocalExcluded(uri.fsPath)) continue;
-      try {
-        const kept = await this.deployer.deleteRemote(hit.target, remote, isDir ?? (await this.remoteIsDir(hit.target, remote)), { mirrorLocal: true });
-        log.info(`Deleted ${remote} on ${hit.server.name}${kept.length ? ` (kept ${kept.length} excluded item(s))` : ''}`);
-      } catch (e) {
-        if (!isRemoteError(e, 'Cancelled')) this.fail(hit.target, `Deleting ${remote} on ${hit.server.name} failed`, e);
+      for (const hit of this.targetsFor(uri)) {
+        if (!hit.project.config.options.deleteRemoteOnLocalDelete) continue;
+        if (external && hit.project.config.options.skipExternalChanges) continue;
+        const remote = hit.target.mapper.toRemote(uri.fsPath);
+        if (!remote || hit.target.mapper.isLocalExcluded(uri.fsPath)) continue;
+        try {
+          const kept = await this.deployer.deleteRemote(hit.target, remote, isDir ?? (await this.remoteIsDir(hit.target, remote)), { mirrorLocal: true });
+          log.info(`Deleted ${remote} on ${hit.server.name}${kept.length ? ` (kept ${kept.length} excluded item(s))` : ''}`);
+        } catch (e) {
+          if (!isRemoteError(e, 'Cancelled')) this.fail(hit.target, `Deleting ${remote} on ${hit.server.name} failed`, e);
+        }
       }
     }
   }
@@ -141,25 +140,30 @@ export class AutoUploader implements vscode.Disposable {
 
   private async onRenamed(files: readonly { oldUri: vscode.Uri; newUri: vscode.Uri }[]): Promise<void> {
     for (const { oldUri, newUri } of files) {
-      const hit = this.targetFor(newUri) ?? this.targetFor(oldUri);
-      if (!hit) continue;
-      const { mapper } = hit.target;
-      const from = mapper.isLocalExcluded(oldUri.fsPath) ? undefined : mapper.toRemote(oldUri.fsPath);
-      const to = mapper.isLocalExcluded(newUri.fsPath) ? undefined : mapper.toRemote(newUri.fsPath);
+      const forNew = this.targetsFor(newUri);
+      const hits = forNew.length ? forNew : this.targetsFor(oldUri);
       this.editorSaves.set(newUri.fsPath, Date.now());
-      try {
-        if (from && to) {
-          await this.deployer.renameRemote(hit.target, from, to, { overwrite: true }); // Mirrors the local rename.
-          log.info(`Renamed ${from} → ${to} on ${hit.server.name}`);
-        } else if (to) {
-          await this.upload(hit.target, [newUri.fsPath]);
-        } else if (from && hit.project.config.options.deleteRemoteOnLocalDelete) {
-          const isDir = await fs.stat(newUri.fsPath).then((s) => s.isDirectory(), () => false);
-          await this.deployer.deleteRemote(hit.target, from, isDir, { mirrorLocal: true });
-        }
-      } catch (e) {
-        if (!isRemoteError(e, 'Cancelled')) this.fail(hit.target, `Renaming on ${hit.server.name} failed`, e);
+      for (const hit of hits) await this.renamed(hit, oldUri, newUri);
+    }
+  }
+
+  /** Mirrors a local rename on one target (rename, upload or delete, depending on what is mapped). */
+  private async renamed(hit: { project: Project; server: ResolvedServer; target: DeploymentTarget }, oldUri: vscode.Uri, newUri: vscode.Uri): Promise<void> {
+    const { mapper } = hit.target;
+    const from = mapper.isLocalExcluded(oldUri.fsPath) ? undefined : mapper.toRemote(oldUri.fsPath);
+    const to = mapper.isLocalExcluded(newUri.fsPath) ? undefined : mapper.toRemote(newUri.fsPath);
+    try {
+      if (from && to) {
+        await this.deployer.renameRemote(hit.target, from, to, { overwrite: true }); // Mirrors the local rename.
+        log.info(`Renamed ${from} → ${to} on ${hit.server.name}`);
+      } else if (to) {
+        await this.upload(hit.target, [newUri.fsPath]);
+      } else if (from && hit.project.config.options.deleteRemoteOnLocalDelete) {
+        const isDir = await fs.stat(newUri.fsPath).then((s) => s.isDirectory(), () => false);
+        await this.deployer.deleteRemote(hit.target, from, isDir, { mirrorLocal: true });
       }
+    } catch (e) {
+      if (!isRemoteError(e, 'Cancelled')) this.fail(hit.target, `Renaming on ${hit.server.name} failed`, e);
     }
   }
 
@@ -197,10 +201,10 @@ export class AutoUploader implements vscode.Disposable {
       path,
       setTimeout(() => {
         this.pendingWatch.delete(path);
-        const hit = this.targetFor(uri);
-        if (!hit) return;
+        const hits = this.targetsFor(uri);
+        if (!hits.length) return;
         void fs.stat(path).then(
-          (s) => (s.isFile() ? this.upload(hit.target, [path]) : undefined),
+          (s) => (s.isFile() ? Promise.all(hits.map((hit) => this.upload(hit.target, [path]))) : undefined),
           () => undefined,
         );
       }, WATCH_DEBOUNCE_MS),

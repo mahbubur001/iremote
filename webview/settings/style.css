@@ -101,6 +101,20 @@ input.mono {
   text-transform: uppercase;
 }
 
+/* "Server groups" label with its + button. */
+.group-label.with-action {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding-top: 8px;
+  padding-bottom: 0;
+}
+
+.group-label.with-action .icon-button {
+  width: 22px;
+  height: 22px;
+}
+
 .server {
   display: grid;
   grid-template-columns: 28px minmax(0, 1fr) auto;
@@ -288,6 +302,51 @@ input.mono {
 
 .fam-local {
   --tile: var(--vscode-charts-green, #3fb950);
+}
+
+.fam-group {
+  --tile: var(--vscode-charts-yellow, #d29922);
+}
+
+.fam-group > .codicon {
+  font-size: 16px;
+}
+
+/* Members of a server group. */
+.members {
+  display: flex;
+  flex-direction: column;
+  border: 1px solid var(--card-border);
+  border-radius: var(--radius);
+  overflow: hidden;
+}
+
+.member {
+  display: grid;
+  grid-template-columns: auto 28px auto minmax(0, 1fr);
+  align-items: center;
+  gap: 10px;
+  padding: 7px 10px;
+  cursor: pointer;
+}
+
+.member + .member {
+  border-top: 1px solid var(--card-border);
+}
+
+.member:hover {
+  background: var(--hover);
+}
+
+.member .name {
+  font-weight: 500;
+}
+
+.member .sub {
+  overflow: hidden;
+  color: var(--faint);
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .fam-options {

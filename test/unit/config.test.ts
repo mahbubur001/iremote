@@ -139,3 +139,28 @@ test('editExcluded adds and removes excluded paths for project and global server
   assert.equal(localExcludeEntry('/proj', '/elsewhere/x', 'linux'), '/elsewhere/x');
   assert.equal(resolveLocalExclude('/proj', 'a/b', 'linux'), '/proj/a/b');
 });
+
+test('server groups: ids are checked, duplicate members dropped, names default to the id', () => {
+  const errors: string[] = [];
+  const cfg = normalizeProjectConfig(
+    {
+      version: 1,
+      defaultServer: 'prod',
+      servers: [{ id: 'web1', name: 'Web 1', type: 'local', rootPath: '/a' }],
+      groups: [
+        { id: 'prod', name: 'Production', servers: ['web1', 'web2', 'web1'] },
+        { id: 'web1', name: 'Clashes with a server id', servers: [] },
+        { id: 'bad id', name: 'Bad', servers: [] },
+        { id: 'stage', servers: ['web1'] },
+      ],
+    },
+    errors,
+  );
+  assert.deepEqual(cfg.groups, [
+    { id: 'prod', name: 'Production', servers: ['web1', 'web2'] },
+    { id: 'stage', name: 'stage', servers: ['web1'] },
+  ]);
+  assert.equal(cfg.defaultServer, 'prod');
+  assert.equal(errors.length, 2);
+  assert.equal(normalizeProjectConfig({ version: 1, servers: [] }).groups, undefined, 'no empty groups key');
+});

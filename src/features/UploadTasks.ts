@@ -65,6 +65,11 @@ export class UploadTasks implements vscode.TaskProvider, vscode.Disposable {
         tasks.push(this.task(project, { type: TYPE, action: 'upload', server: server.id }, `Upload project to ${server.name}${suffix}`));
         tasks.push(this.task(project, { type: TYPE, action: 'uploadChanged', server: server.id }, `Upload changed files (git) to ${server.name}${suffix}`));
       }
+      for (const group of this.config.groups(project).filter((g) => g.servers.length)) {
+        const suffix = this.config.projects.length > 1 ? ` (${project.folder.name})` : '';
+        tasks.push(this.task(project, { type: TYPE, action: 'upload', server: group.id }, `Upload project to ${group.name}${suffix}`));
+        tasks.push(this.task(project, { type: TYPE, action: 'uploadChanged', server: group.id }, `Upload changed files (git) to ${group.name}${suffix}`));
+      }
     }
     return tasks;
   }
@@ -108,11 +113,20 @@ export class UploadTasks implements vscode.TaskProvider, vscode.Disposable {
   }
 
   private async upload(project: Project, def: UploadTaskDefinition, line: (s?: string) => void): Promise<number> {
-    const server: ResolvedServer | undefined = def.server ? this.config.findServer(def.server, project) : this.config.defaultServer(project);
-    if (!server) {
-      line(def.server ? `Server "${def.server}" is not configured for ${project.folder.name}.` : `${project.folder.name} has no default deployment server.`);
+    // A server id, a group id (all members), or nothing: the default server or group.
+    const group = def.server ? this.config.groups(project).find((g) => g.id === def.server) : undefined;
+    const one = def.server && !group ? this.config.findServer(def.server, project) : undefined;
+    const servers: ResolvedServer[] = group ? group.servers : one ? [one] : def.server ? [] : this.config.defaultServers(project);
+    if (!servers.length) {
+      line(def.server ? `Server or group "${def.server}" is not configured for ${project.folder.name}.` : `${project.folder.name} has no default deployment server.`);
       return 1;
     }
+    let code = 0;
+    for (const server of servers) code = Math.max(code, await this.uploadTo(project, server, def, line));
+    return code;
+  }
+
+  private async uploadTo(project: Project, server: ResolvedServer, def: UploadTaskDefinition, line: (s?: string) => void): Promise<number> {
     const target = this.config.target(server);
     let paths: string[];
     if (def.action === 'uploadChanged') {

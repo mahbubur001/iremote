@@ -115,6 +115,17 @@ export interface DeploymentOptions {
   concurrency: number;
 }
 
+/**
+ * PhpStorm server group: deployment to the group goes to every member. A group can be the project's default server;
+ * then uploads (manual, automatic, after commit) reach all members and single-server actions use the first one.
+ */
+export interface ServerGroup {
+  id: string;
+  name: string;
+  /** Member server ids (project or global servers). */
+  servers: string[];
+}
+
 /** Per-project mapping data for a globally defined server (PhpStorm: server not "visible only for this project"). */
 export interface ProjectServerData {
   mappings: Mapping[];
@@ -125,8 +136,11 @@ export interface ProjectServerData {
 export interface ProjectConfigFile {
   $schema?: string;
   version: 1;
+  /** Id of the default server, or of a server group. */
   defaultServer?: string;
   options: DeploymentOptions;
+  /** Server groups of this project. */
+  groups?: ServerGroup[];
   /** Servers visible only in this project. */
   servers: ServerConfig[];
   /** Mappings for global (IDE-level) servers, keyed by server id. */

@@ -106,6 +106,37 @@ export const pickServers = async (
   return picked.map((p) => p.server);
 };
 
+/**
+ * Picks where to upload: a server, or a server group (all its members). One server and no groups: no question.
+ */
+export const pickTargets = async (config: ConfigStore, project: Project, placeHolder: string): Promise<ResolvedServer[]> => {
+  const groups = config.groups(project).filter((g) => g.servers.length);
+  if (!groups.length) {
+    const one = await pickServer(config, project, placeHolder);
+    return one ? [one] : [];
+  }
+  const servers = config.servers(project);
+  type Item = vscode.QuickPickItem & { targets?: ResolvedServer[] };
+  const items: Item[] = [
+    { label: 'Servers', kind: vscode.QuickPickItemKind.Separator },
+    ...servers.map((s) => ({
+      label: s.name,
+      description: `${SERVER_TYPE_LABELS[s.type]} · ${s.type === 'local' ? s.rootPath : s.host}`,
+      detail: s.id === project.config.defaultServer ? '$(star-full) Default server' : undefined,
+      targets: [s],
+    })),
+    { label: 'Server groups', kind: vscode.QuickPickItemKind.Separator },
+    ...groups.map((g) => ({
+      label: `$(layers) ${g.name}`,
+      description: g.servers.map((s) => s.name).join(', '),
+      detail: g.id === project.config.defaultServer ? '$(star-full) Default' : undefined,
+      targets: g.servers,
+    })),
+  ];
+  const picked = await vscode.window.showQuickPick(items, { placeHolder, matchOnDescription: true });
+  return picked?.targets ?? [];
+};
+
 export const defaultOrPick = async (config: ConfigStore, project: Project, placeHolder: string): Promise<ResolvedServer | undefined> =>
   config.defaultServer(project) ?? pickServer(config, project, placeHolder);
 
@@ -113,11 +144,13 @@ export const defaultOrPick = async (config: ConfigStore, project: Project, place
  * PhpStorm "Confirm uploading files": asks before a manual upload when the option is on. `paths` are local paths
  * (files or folders) shown relative to the workspace.
  */
-export const confirmUpload = async (server: ResolvedServer, paths: string[]): Promise<boolean> => {
-  if (!server.project.config.options.confirmUpload || paths.length === 0) return true;
+export const confirmUpload = async (servers: ResolvedServer | ResolvedServer[], paths: string[]): Promise<boolean> => {
+  const list = Array.isArray(servers) ? servers : [servers];
+  const server = list[0];
+  if (!server?.project.config.options.confirmUpload || paths.length === 0) return true;
   const shown = paths.slice(0, 8).map((p) => vscode.workspace.asRelativePath(p));
   const choice = await vscode.window.showInformationMessage(
-    `${paths.length === 1 ? `"${posix.basename(paths[0].replace(/\\/g, '/'))}"` : `${paths.length} items`} will be uploaded to remote host "${server.name}". Do you want to proceed?`,
+    `${paths.length === 1 ? `"${posix.basename(paths[0].replace(/\\/g, '/'))}"` : `${paths.length} items`} will be uploaded to remote host${list.length > 1 ? 's' : ''} ${list.map((s) => `"${s.name}"`).join(', ')}. Do you want to proceed?`,
     { modal: true, detail: `${shown.join('\n')}${paths.length > 8 ? `\n… and ${paths.length - 8} more` : ''}` },
     'Upload',
   );

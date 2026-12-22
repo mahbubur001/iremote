@@ -5,7 +5,7 @@ import type { Services } from '../services';
 import type { Project } from '../config/ConfigStore';
 import type { AutoUploadMode } from '../config/schema';
 import { remoteUri } from '../fs/uri';
-import { confirmUpload, defaultOrPick, groupByProject, guarded, pickServer, pickServers, reportResult, resolveTargets } from './helpers';
+import { confirmUpload, defaultOrPick, groupByProject, guarded, pickTargets, pickServer, pickServers, reportResult, resolveTargets } from './helpers';
 import { errorMessage, isRemoteError } from '../protocol/types';
 import { SyncPanel } from '../webviews/SyncPanel';
 import { SettingsPanel } from '../webviews/SettingsPanel';
@@ -29,7 +29,7 @@ const showDeploymentQuickList = async (config: Services['config']): Promise<void
     remote && { label: 'Refresh Current Remote File', command: 'iremote.refreshCurrentRemoteFile', iconPath: new vscode.ThemeIcon('refresh') },
     remote && { label: 'Compare with Last Uploaded Version', command: 'iremote.compareWithLastUploaded', iconPath: new vscode.ThemeIcon('diff') },
     !!project && sep('Deployment'),
-    hasDefault && { label: 'Upload to Default Server', description: config.defaultServer(project!)?.name, command: 'iremote.uploadToDefault', iconPath: new vscode.ThemeIcon('cloud-upload') },
+    hasDefault && { label: 'Upload to Default Server', description: config.defaultName(project!), command: 'iremote.uploadToDefault', iconPath: new vscode.ThemeIcon('cloud-upload') },
     !!project && { label: 'Upload To…', command: 'iremote.uploadTo', iconPath: new vscode.ThemeIcon('cloud-upload') },
     { label: 'Upload All Open Files', description: hasDefault ? 'to the default server' : undefined, command: hasDefault ? 'iremote.uploadAllOpenFiles' : 'iremote.uploadAllOpenFilesTo', iconPath: new vscode.ThemeIcon('files') },
     hasDefault && { label: 'Download from Default Server', command: 'iremote.downloadFromDefault', iconPath: new vscode.ThemeIcon('cloud-download') },
@@ -89,7 +89,7 @@ export const registerDeploymentCommands = (s: Services): vscode.Disposable[] => 
       const chosen = await pickServers(config, project, s.context.workspaceState, 'Upload to these servers…', (sv) =>
         paths.some((p) => !!config.target(sv).mapper.toRemote(p)),
       );
-      if (chosen.length && !(await confirmUpload(chosen[0], paths))) continue;
+      if (chosen.length && !(await confirmUpload(chosen, paths))) continue;
       await Promise.all(
         chosen.map(async (server) => {
           const target = config.target(server);
@@ -110,22 +110,31 @@ export const registerDeploymentCommands = (s: Services): vscode.Disposable[] => 
     const groups = groupByProject(config, await existing(resolveTargets(...args)));
     if (groups.size === 0) return noTargets();
     for (const [project, paths] of groups) {
-      const server = useDefault ? await defaultOrPick(config, project, 'Upload to…') : await pickServer(config, project, 'Upload to…');
-      if (!server) continue;
-      const target = config.target(server);
-      const unmapped = paths.filter((p) => !target.mapper.toRemote(p));
-      if (unmapped.length === paths.length) {
+      // A server group (as default server or picked) uploads to every member, in parallel.
+      const fromDefault = useDefault ? config.defaultServers(project) : [];
+      const servers = fromDefault.length ? fromDefault : await pickTargets(config, project, 'Upload to…');
+      const usable = servers.filter((server) => {
+        if (paths.some((p) => config.target(server).mapper.toRemote(p))) return true;
         void vscode.window.showWarningMessage(`${basename(paths[0])} is not mapped on ${server.name}. Check the Mappings tab in Deployment Settings.`, 'Open Settings').then(
           (c) => c && vscode.commands.executeCommand('iremote.openSettings', server.id),
         );
-        continue;
-      }
-      if (!(await confirmUpload(server, paths))) continue;
-      const result = await vscode.window.withProgress(
-        { location: vscode.ProgressLocation.Window, title: `Uploading to ${server.name}` },
-        () => deployer.upload(target, paths, target.options.warnOnNewerRemote !== 'none'),
+        return false;
+      });
+      if (!usable.length || !(await confirmUpload(usable, paths))) continue;
+      await Promise.all(
+        usable.map(async (server) => {
+          const target = config.target(server);
+          try {
+            const result = await vscode.window.withProgress({ location: vscode.ProgressLocation.Window, title: `Uploading to ${server.name}` }, () =>
+              deployer.upload(target, paths, target.options.warnOnNewerRemote !== 'none'),
+            );
+            reportResult('Uploaded', server, result);
+          } catch (e) {
+            if (usable.length === 1) throw e;
+            if (!isRemoteError(e, 'Cancelled')) void vscode.window.showErrorMessage(`Upload to ${server.name} failed: ${errorMessage(e)}`);
+          }
+        }),
       );
-      reportResult('Uploaded', server, result);
     }
   };
 
@@ -255,7 +264,7 @@ export const registerDeploymentCommands = (s: Services): vscode.Disposable[] => 
         ];
         const picked = await vscode.window.showQuickPick(
           items.map((i) => ({ ...i, label: `${i.mode === current ? '$(check) ' : ''}${i.label}` })),
-          { placeHolder: `Automatic upload to ${config.defaultServer(project)?.name}` },
+          { placeHolder: `Automatic upload to ${config.defaultName(project)}` },
         );
         if (picked) await setAutoUpload(project, picked.mode);
       }),
@@ -268,9 +277,14 @@ export const registerDeploymentCommands = (s: Services): vscode.Disposable[] => 
         if (!project) return;
         const all = config.servers(project);
         if (all.length === 0) return vscode.commands.executeCommand('iremote.openSettings');
+        const star = (id: string) => (id === project.config.defaultServer ? '$(star-full) ' : '');
+        const groups = config.groups(project);
         const picked = await vscode.window.showQuickPick(
           [
-            ...all.map((sv) => ({ label: `${sv.id === project.config.defaultServer ? '$(star-full) ' : ''}${sv.name}`, description: sv.host, id: sv.id as string | undefined })),
+            ...all.map((sv) => ({ label: `${star(sv.id)}${sv.name}`, description: sv.host, id: sv.id as string | undefined })),
+            ...(groups.length ? [{ label: 'Server groups', kind: vscode.QuickPickItemKind.Separator, id: undefined as string | undefined }] : []),
+            ...groups.map((g) => ({ label: `${star(g.id)}$(layers) ${g.name}`, description: g.servers.map((sv) => sv.name).join(', '), id: g.id as string | undefined })),
+            { label: '', kind: vscode.QuickPickItemKind.Separator, id: undefined },
             { label: '$(close) No default server', description: '', id: undefined },
           ],
           { placeHolder: 'Default deployment server (target of automatic upload)' },

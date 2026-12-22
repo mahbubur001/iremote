@@ -1,6 +1,7 @@
 import './style.css';
 import { h, icon, iconButton, vscode } from '../shared/dom';
 import type {
+  UiGroup,
   SecretChange,
   SecretState,
   ServerType,
@@ -13,7 +14,7 @@ import type {
 
 // ---- State ---------------------------------------------------------------------------------------
 
-type Selection = { kind: 'server'; id: string } | { kind: 'options' } | undefined;
+type Selection = { kind: 'server'; id: string } | { kind: 'group'; id: string } | { kind: 'options' } | undefined;
 type Tab = 'connection' | 'mappings' | 'excluded';
 type Result = Extract<SettingsToWebview, { type: 'result' }>;
 
@@ -70,6 +71,10 @@ const request = (m: RequestMessage): Promise<Result> => {
 };
 
 const project = (): UiProject | undefined => projects.find((p) => p.key === activeKey);
+const currentGroup = (): UiGroup | undefined => {
+  const sel = selection;
+  return sel?.kind === 'group' ? project()?.groups.find((g) => g.id === sel.id) : undefined;
+};
 const currentServer = (): UiServer | undefined => {
   const sel = selection;
   return sel?.kind === 'server' ? project()?.servers.find((s) => s.id === sel.id) : undefined;
@@ -142,6 +147,8 @@ const glyph = (f: Family): SVGSVGElement => {
 };
 
 /** Colored protocol tile; a lock badge marks encrypted protocols. */
+const groupTile = (size: 'sm' | 'md' | 'lg' = 'sm') => h('span', { class: `tile tile-${size} fam-group`, title: 'Server group' }, icon('layers'));
+
 const typeTile = (t: ServerType, size: 'sm' | 'md' | 'lg' = 'sm') =>
   h('span', { class: `tile tile-${size} fam-${family(t)}`, title: TYPE_LABELS[t] }, glyph(family(t)), isSecure(t) ? h('span', { class: 'lock' }, icon('lock')) : null);
 
@@ -784,6 +791,7 @@ const removeServer = (s: UiServer) => {
   p.servers.splice(idx, 1);
   if (s.scope === 'global') for (const other of projects) other.servers = other.servers.filter((x) => x.id !== s.id);
   if (p.defaultServer === s.id) p.defaultServer = undefined;
+  for (const x of projects) for (const g of x.groups) g.servers = g.servers.filter((id) => id !== s.id);
   delete secretChanges[s.id];
   dirtyIds.delete(s.id);
   if (selection?.kind === 'server' && selection.id === s.id) {
@@ -869,11 +877,11 @@ const refreshTest = (s: UiServer) => {
 
 // ---- Sidebar ---------------------------------------------------------------------------------------
 
-const isSelected = (id: string) => selection?.kind === 'server' && selection.id === id;
+const isSelected = (id: string) => (selection?.kind === 'server' || selection?.kind === 'group') && selection.id === id;
 
 /** Marks the selection in the list in place, so the clicked row keeps its (natural) focus. */
 const applySelection = () => {
-  for (const row of listEl.querySelectorAll<HTMLElement>('.server')) {
+  for (const row of listEl.querySelectorAll<HTMLElement>('.server, .group-row')) {
     const on = isSelected(row.dataset.id ?? '');
     row.classList.toggle('selected', on);
     row.setAttribute('aria-selected', String(on));
@@ -962,6 +970,165 @@ const updateRow = (s: UiServer) => {
   row.replaceChildren(...fresh.childNodes);
 };
 
+// ---- Server groups ----------------------------------------------------------------------------------
+
+const groupSub = (g: UiGroup): string => {
+  const names = g.servers.map((id) => project()?.servers.find((s) => s.id === id)?.name).filter(Boolean);
+  return names.length ? names.join(', ') : 'No servers yet';
+};
+
+const addGroup = () => {
+  const p = project();
+  if (!p) return;
+  const names = new Set(p.groups.map((g) => g.name));
+  let name = 'New group';
+  for (let i = 2; names.has(name); i++) name = `New group ${i}`;
+  // Starts with the selected server, the usual first member.
+  const sel = selection?.kind === 'server' ? selection.id : undefined;
+  const group: UiGroup = { id: newId(), name, servers: sel ? [sel] : [] };
+  p.groups.push(group);
+  selection = { kind: 'group', id: group.id };
+  markDirty();
+  render();
+  contentEl.querySelector<HTMLInputElement>('.server-name')?.select();
+};
+
+const removeGroup = (g: UiGroup) => {
+  const p = project();
+  if (!p) return;
+  const idx = p.groups.indexOf(g);
+  p.groups.splice(idx, 1);
+  if (p.defaultServer === g.id) p.defaultServer = undefined;
+  if (selection?.kind === 'group' && selection.id === g.id) {
+    const next = p.groups[Math.min(idx, p.groups.length - 1)];
+    selection = next ? { kind: 'group', id: next.id } : p.servers[0] ? { kind: 'server', id: p.servers[0].id } : undefined;
+  }
+  markDirty();
+  render();
+};
+
+const toggleGroupDefault = (g: UiGroup) => {
+  const p = project();
+  if (!p) return;
+  p.defaultServer = p.defaultServer === g.id ? undefined : g.id;
+  markDirty();
+  render();
+};
+
+const groupMenu = (g: UiGroup): MenuItem[] => {
+  const isDefault = project()?.defaultServer === g.id;
+  return [
+    { label: isDefault ? 'Unset default' : 'Use as default', icon: isDefault ? 'star-full' : 'star-empty', run: () => toggleGroupDefault(g) },
+    'separator',
+    { label: 'Delete group', icon: 'trash', danger: true, run: () => removeGroup(g) },
+  ];
+};
+
+const groupRow = (g: UiGroup) => {
+  const selected = isSelected(g.id);
+  return h(
+    'div',
+    {
+      class: `server group-row ${selected ? 'selected' : ''}`,
+      role: 'option',
+      tabindex: selected ? '0' : '-1',
+      'data-id': g.id,
+      'aria-selected': String(selected),
+      title: `Server group · ${groupSub(g)}`,
+      on: {
+        click: () => {
+          if (isSelected(g.id)) return;
+          selection = { kind: 'group', id: g.id };
+          applySelection();
+          renderContent();
+        },
+        contextmenu: (e) => {
+          e.preventDefault();
+          const me = e as MouseEvent;
+          showMenu(groupMenu(g), me.clientX, me.clientY);
+        },
+        keydown: (e) => {
+          const ke = e as KeyboardEvent;
+          if ((ke.metaKey && ke.key === 'Backspace') || ke.key === 'Delete') return void (ke.preventDefault(), removeGroup(g));
+        },
+      },
+    },
+    groupTile(),
+    h('span', { class: 'name' }, g.name || '(unnamed)'),
+    project()?.defaultServer === g.id ? h('span', { class: 'badge' }, 'Default') : h('span', {}),
+    h('span', { class: 'sub' }, `${g.servers.length} server${g.servers.length === 1 ? '' : 's'} · ${groupSub(g)}`),
+  );
+};
+
+/** The page of a server group: its name, default flag and member servers. */
+const renderGroup = (g: UiGroup) => {
+  const p = project()!;
+  const nameInput = h('input', {
+    type: 'text',
+    class: 'server-name',
+    value: g.name,
+    spellcheck: 'false',
+    'aria-label': 'Group name',
+    on: {
+      input: () => {
+        g.name = nameInput.value;
+        markDirty();
+        const row = listEl.querySelector<HTMLElement>(`.group-row[data-id="${CSS.escape(g.id)}"] .name`);
+        if (row) row.textContent = g.name || '(unnamed)';
+      },
+      keydown: (e) => (e as KeyboardEvent).key === 'Enter' && nameInput.blur(),
+    },
+  });
+  const isDefault = p.defaultServer === g.id;
+  const star = iconButton(isDefault ? 'star-full' : 'star-empty', isDefault ? 'Default (click to unset)' : 'Use as default', () => toggleGroupDefault(g));
+  star.classList.toggle('starred', isDefault);
+  const more = iconButton('ellipsis', 'More actions', () => {
+    const r = more.getBoundingClientRect();
+    showMenu(groupMenu(g), r.right - 230, r.bottom + 4);
+  });
+  const meta = h('div', { class: 'server-meta' }, `Server group · ${g.servers.length} server${g.servers.length === 1 ? '' : 's'}`);
+  const members = h(
+    'div',
+    { class: 'members', role: 'group', 'aria-label': 'Servers in this group' },
+    ...p.servers.map((s) => {
+      const id = nextId('member');
+      const input = h('input', {
+        type: 'checkbox',
+        id,
+        checked: g.servers.includes(s.id),
+        on: {
+          change: () => {
+            // Members keep the server list's order (the first one serves single-server actions).
+            const set = new Set(g.servers);
+            if (input.checked) set.add(s.id);
+            else set.delete(s.id);
+            g.servers = p.servers.filter((x) => set.has(x.id)).map((x) => x.id);
+            meta.textContent = `Server group · ${g.servers.length} server${g.servers.length === 1 ? '' : 's'}`;
+            markDirty();
+            renderList();
+          },
+        },
+      });
+      return h('label', { class: 'member', for: id }, input, typeTile(s.type), h('span', { class: 'name' }, s.name), h('span', { class: 'sub' }, subline(s)));
+    }),
+  );
+  bodyEl = undefined;
+  lastView = 'group';
+  contentEl.replaceChildren(
+    h('div', { class: 'page-head' }, h('div', { class: 'title-row' }, groupTile('lg'), h('div', { class: 'title-text' }, nameInput, meta), h('div', { class: 'actions' }, star, more))),
+    h(
+      'div',
+      { class: 'scroll' },
+      card('Servers in this group', 'Upload to the group (as default server, from Upload To…, after commit or as a task) goes to every checked server.', p.servers.length ? members : h('p', { class: 'hint' }, 'Add servers first.')),
+      card(
+        undefined,
+        undefined,
+        h('p', { class: 'hint' }, 'Remote Host, Download, Compare and Sync work with one server: with the group as default they use its first server.'),
+      ),
+    ),
+  );
+};
+
 /** Server list only (the search field and footer stay, so typing in the search keeps focus). */
 const renderList = () => {
   if (!listEl) return;
@@ -978,6 +1145,18 @@ const renderList = () => {
   if (shared.length) groups.push(h('div', { class: 'group-label', title: 'Shared with all projects; mappings stay per project.' }, 'All projects'), ...shared.map((s) => serverRow(s, visibleIds)));
   if (!servers.length) groups.push(h('div', { class: 'empty' }, 'No servers yet.'));
   else if (!visibleIds.length) groups.push(h('div', { class: 'empty' }, 'No servers match.'));
+  const serverGroups = (p?.groups ?? []).filter((g) => !q || g.name.toLowerCase().includes(q));
+  if (servers.length) {
+    groups.push(
+      h(
+        'div',
+        { class: 'group-label with-action', title: 'Upload to a group goes to all its servers.' },
+        h('span', {}, 'Server groups'),
+        iconButton('add', 'New server group', () => addGroup()),
+      ),
+      ...serverGroups.map((g) => groupRow(g)),
+    );
+  }
   listEl.replaceChildren(...groups);
   listEl.scrollTop = scrollTop;
 };
@@ -1807,6 +1986,8 @@ const renderContent = () => {
     );
     return;
   }
+  const g = currentGroup();
+  if (g) return renderGroup(g);
   const s = currentServer();
   if (!s) {
     bodyEl = undefined;
@@ -1824,7 +2005,7 @@ const renderContent = () => {
 
 // ---- Footer / save ------------------------------------------------------------------------------------
 
-const validate = (): { message: string; serverId?: string; tab?: Tab } | undefined => {
+const validate = (): { message: string; serverId?: string; groupId?: string; tab?: Tab } | undefined => {
   for (const p of projects) {
     const names = new Set<string>();
     for (const s of p.servers) {
@@ -1839,6 +2020,13 @@ const validate = (): { message: string; serverId?: string; tab?: Tab } | undefin
       if (s.type === 'sftp' && s.auth === 'key' && !s.privateKeyPath?.trim()) return { message: `${s.name}: choose a private key file.`, ...where, tab: 'connection' };
       if (s.webUrl && !/^https?:\/\/.+/.test(s.webUrl)) return { message: `${s.name}: web server URL must start with http:// or https://.`, ...where, tab: 'connection' };
       if (s.mappings.some((m) => !m.remote.trim())) return { message: `${s.name}: every mapping needs a deployment path.`, ...where, tab: 'mappings' };
+    }
+    const groupNames = new Set<string>();
+    for (const g of p.groups) {
+      if (!g.name.trim()) return { message: 'Every server group needs a name.', groupId: g.id };
+      if (groupNames.has(g.name.trim()) || names.has(g.name.trim())) return { message: `Duplicate name "${g.name}" in ${p.name}.`, groupId: g.id };
+      groupNames.add(g.name.trim());
+      if (p.defaultServer === g.id && !g.servers.length) return { message: `The default group "${g.name}" has no servers.`, groupId: g.id };
     }
     const o = p.options;
     if (o.filePermissions && !/^[0-7]{3,4}$/.test(o.filePermissions)) return { message: 'File permissions must be an octal mode such as 644.' };
@@ -1862,6 +2050,8 @@ const save = (close: boolean) => {
       if (owner) activeKey = owner.key;
       selection = { kind: 'server', id: problem.serverId };
       tab = problem.tab ?? tab;
+    } else if (problem.groupId) {
+      selection = { kind: 'group', id: problem.groupId };
     } else {
       selection = { kind: 'options' };
     }
@@ -1926,7 +2116,8 @@ window.addEventListener('message', (event: MessageEvent<SettingsToWebview>) => {
       const p = project();
       const wanted = m.selectedServer && p?.servers.find((s) => s.id === m.selectedServer);
       const prev = selection;
-      const keep = prev?.kind === 'server' ? (p?.servers.some((s) => s.id === prev.id) ? prev : undefined) : prev;
+      const keep =
+        prev?.kind === 'server' ? (p?.servers.some((s) => s.id === prev.id) ? prev : undefined) : prev?.kind === 'group' ? (p?.groups.some((g) => g.id === prev.id) ? prev : undefined) : prev;
       selection = wanted ? { kind: 'server', id: wanted.id } : (keep ?? (p?.servers[0] ? { kind: 'server', id: p.servers[0].id } : undefined));
       render();
       return;

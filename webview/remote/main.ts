@@ -405,11 +405,22 @@ const openServerPopup = () => {
   let filter = '';
   let hl = Math.max(0, st.servers.findIndex((s) => s.id === st?.current));
   const draw = () => {
-    const shown = st!.servers.filter((s) => `${s.name} ${s.address}`.toLowerCase().includes(filter.toLowerCase()));
+    const matching = st!.servers.filter((s) => `${s.name} ${s.address}`.toLowerCase().includes(filter.toLowerCase()));
+    // Servers of a group are listed under it (once, under their first group); the others by scope.
+    const sections: { title: string; items: RhServer[] }[] = [];
+    const placed = new Set<string>();
+    for (const g of st!.groups) {
+      const items = g.servers.map((id) => matching.find((s) => s.id === id)).filter((s): s is RhServer => !!s && !placed.has(s.id));
+      items.forEach((s) => placed.add(s.id));
+      if (items.length) sections.push({ title: `${esc(g.name)}${g.isDefault ? ` <span class="def">${ICONS.star}</span>` : ''}`, items });
+    }
+    for (const [scope, title] of [['project', 'This project'], ['global', 'All projects']] as const) {
+      const items = matching.filter((s) => s.scope === scope && !placed.has(s.id));
+      if (items.length) sections.push({ title, items });
+    }
+    const shown = sections.flatMap((x) => x.items);
     hl = Math.min(hl, Math.max(0, shown.length - 1));
-    const group = (scope: 'project' | 'global', title: string) => {
-      const items = shown.filter((s) => s.scope === scope);
-      if (!items.length) return '';
+    const group = ({ title, items }: { title: string; items: RhServer[] }) => {
       return `<div class="grp">${title}</div>${items
         .map(
           (s) => `<div class="mi srv ${shown.indexOf(s) === hl ? 'hl' : ''} ${s.id === st!.current ? 'current' : ''}" data-server="${esc(s.id)}" role="option" aria-selected="${s.id === st!.current}">
@@ -419,7 +430,7 @@ const openServerPopup = () => {
         )
         .join('')}`;
     };
-    listEl.innerHTML = (group('project', 'This project') + group('global', 'All projects')) || '<div class="grp">No servers match</div>';
+    listEl.innerHTML = sections.map(group).join('') || '<div class="grp">No servers match</div>';
   };
   el.innerHTML = `<div class="search">${ICONS.search}<input placeholder="Search servers" aria-label="Search servers" spellcheck="false"></div><div class="list"></div>
     <div class="popup-foot"><div class="mi" data-run="iremote.openSettings"><span class="codicon codicon-add"></span>Add Server…</div><div class="mi" data-run="iremote.openSettings" data-arg="${esc(st.current ?? '')}"><span class="codicon codicon-settings-gear"></span>Settings…</div></div>`;

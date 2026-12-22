@@ -65,13 +65,22 @@ export interface UiOptions {
   concurrency: number;
 }
 
+/** A server group: deployment to it goes to every member server. */
+export interface UiGroup {
+  id: string;
+  name: string;
+  servers: string[];
+}
+
 export interface UiProject {
   key: string;
   name: string;
   root: string;
+  /** A server id or a group id. */
   defaultServer?: string;
   options: UiOptions;
   servers: UiServer[];
+  groups: UiGroup[];
 }
 
 export interface SecretState {
@@ -228,6 +237,8 @@ export interface RhState {
   details: { size: boolean; date: boolean; permissions: boolean; tooltips: boolean; symlinks: boolean; mappings: boolean };
   /** Root of the current server: its own menu flags (Sync with Local, SSH, web). */
   root?: { path: string; mapped: boolean; web: boolean; ssh: boolean };
+  /** Server groups: the switcher lists their servers under them. */
+  groups: { id: string; name: string; isDefault: boolean; servers: string[] }[];
   clipboard: boolean;
   isMac: boolean;
 }
