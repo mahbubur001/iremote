@@ -2,7 +2,7 @@
   "name": "iremote",
   "displayName": "iRemote — Deployment & Remote Host",
   "description": "PhpStorm-style deployment for VS Code: SFTP, FTP, FTPS, WebDAV and local servers with path mappings, auto-upload, Remote Host browser, direct remote editing, sync and compare.",
-  "version": "1.6.0",
+  "version": "1.6.1",
   "publisher": "itemcoder",
   "license": "MIT",
   "repository": {
@@ -223,6 +223,16 @@
       {
         "command": "iremote.remote.toggleShowPermissions.on",
         "title": "✓ Show Permissions",
+        "category": "iRemote"
+      },
+      {
+        "command": "iremote.remote.toggleShowTooltips",
+        "title": "Show Details on Hover",
+        "category": "iRemote"
+      },
+      {
+        "command": "iremote.remote.toggleShowTooltips.on",
+        "title": "✓ Show Details on Hover",
         "category": "iRemote"
       },
       {
@@ -555,6 +565,10 @@
           "when": "false"
         },
         {
+          "command": "iremote.remote.toggleShowTooltips.on",
+          "when": "false"
+        },
+        {
           "command": "iremote.remote.newFile.menu",
           "when": "false"
         },
@@ -703,6 +717,16 @@
           "command": "iremote.remote.toggleShowPermissions.on",
           "when": "view == iremote.remoteHost && iremote.remoteHost.showPermissions",
           "group": "0_view@3"
+        },
+        {
+          "command": "iremote.remote.toggleShowTooltips",
+          "when": "view == iremote.remoteHost && !iremote.remoteHost.showTooltips",
+          "group": "0_view@4"
+        },
+        {
+          "command": "iremote.remote.toggleShowTooltips.on",
+          "when": "view == iremote.remoteHost && iremote.remoteHost.showTooltips",
+          "group": "0_view@4"
         },
         {
           "command": "iremote.disconnectAll",

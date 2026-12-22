@@ -583,7 +583,7 @@ const hideTip = () => {
 };
 const showTip = (rowEl: HTMLElement) => {
   const r = rowOf(rowEl.dataset.path ?? '');
-  if (!r || document.querySelector('.menu')) return;
+  if (!r || !st?.details.tooltips || document.querySelector('.menu')) return;
   hideTip();
   const el = document.createElement('div');
   el.className = 'popup tip';

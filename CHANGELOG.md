@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.6.1
+
+- Remote Host: the details card on hover is off by default. Turn it on with **Show Details on Hover** in the view's
+  … menu (next to Show Size / Date / Permissions).
+
 ## 1.6.0
 
 - **Redesigned Sync with Deployed**: files grouped by folder, colored filter chips with counts, a path filter, the

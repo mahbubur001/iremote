@@ -27,6 +27,7 @@ const DETAIL_CONTEXT: Record<keyof DetailOptions, string> = {
   size: 'iremote.remoteHost.showSize',
   date: 'iremote.remoteHost.showDate',
   permissions: 'iremote.remoteHost.showPermissions',
+  tooltips: 'iremote.remoteHost.showTooltips',
 };
 /** Commands the view may run directly (toolbar, empty and error states). */
 const VIEW_COMMANDS = new Set(['iremote.openSettings', 'iremote.remote.refresh', 'iremote.ssh.startSession', 'iremote.showLog']);
@@ -150,6 +151,7 @@ export class RemoteHostTree implements vscode.WebviewViewProvider, vscode.Dispos
       size: stored?.size ?? legacy.get('showSize', false),
       date: stored?.date ?? legacy.get('showDate', false),
       permissions: stored?.permissions ?? legacy.get('showPermissions', false),
+      tooltips: stored?.tooltips ?? false,
     };
   }
 

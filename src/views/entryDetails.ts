@@ -1,10 +1,12 @@
 import type { RemoteStat } from '../protocol/types';
 
-/** PhpStorm's Remote Host view options: extra columns shown after each entry's name. */
+/** PhpStorm's Remote Host view options: extra columns shown after each entry's name, and details on hover. */
 export interface DetailOptions {
   size: boolean;
   date: boolean;
   permissions: boolean;
+  /** A details card (paths, size, date, permissions) when the pointer rests on a row. Off by default. */
+  tooltips: boolean;
 }
 
 const UNITS = ['B', 'KB', 'MB', 'GB', 'TB'];

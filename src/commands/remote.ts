@@ -176,8 +176,8 @@ export const registerRemoteCommands = (s: Services): vscode.Disposable[] => {
 
     // PhpStorm's Show Size / Show Date / Show Permissions view options. VS Code menus cannot show a check mark for an
     // extension command, so each option has an "on" twin (titled with ✓) that the "…" menu shows while it is enabled.
-    ...(['Size', 'Date', 'Permissions'] as const).flatMap((what) => {
-      const toggle = () => tree.toggleDetail(what === 'Size' ? 'size' : what === 'Date' ? 'date' : 'permissions');
+    ...(['Size', 'Date', 'Permissions', 'Tooltips'] as const).flatMap((what) => {
+      const toggle = () => tree.toggleDetail(what === 'Size' ? 'size' : what === 'Date' ? 'date' : what === 'Permissions' ? 'permissions' : 'tooltips');
       return [
         vscode.commands.registerCommand(`iremote.remote.toggleShow${what}`, toggle),
         vscode.commands.registerCommand(`iremote.remote.toggleShow${what}.on`, toggle),

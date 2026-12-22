@@ -121,6 +121,18 @@ describe('webviews in VS Code', { timeout: 240_000 }, () => {
       await row('index.php').waitFor();
     });
 
+    it('shows no details card on hover until "Show Details on Hover" is on', async () => {
+      await row('about.php').hover();
+      await win.waitForTimeout(1300);
+      assert.equal(await rh.locator('.tip').count(), 0, 'no card by default');
+      await runCommand('iRemote: Show Details on Hover');
+      await win.waitForTimeout(400);
+      await row('index.php').hover();
+      await rh.locator('.tip', { hasText: 'index.php' }).waitFor({ timeout: 5000 });
+      await runCommand('iRemote: ✓ Show Details on Hover');
+      await win.waitForTimeout(300);
+    });
+
     it('F2 renames inline and refuses a name that exists', async () => {
       await row('robots.txt').click();
       await win.keyboard.press('F2');

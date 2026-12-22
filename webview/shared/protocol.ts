@@ -215,7 +215,7 @@ export interface RhState {
   type: 'state';
   servers: RhServer[];
   current?: string;
-  details: { size: boolean; date: boolean; permissions: boolean };
+  details: { size: boolean; date: boolean; permissions: boolean; tooltips: boolean };
   /** Root of the current server: its own menu flags (Sync with Local, SSH, web). */
   root?: { path: string; mapped: boolean; web: boolean; ssh: boolean };
   clipboard: boolean;
