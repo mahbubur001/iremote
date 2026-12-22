@@ -44,6 +44,8 @@ for the team); turning it off moves it back. Neovim's settings buffer (`a`) crea
 | `deleteRemoteOnLocalDelete` | `false` | Delete remote files when local are deleted (excluded remote paths inside a deleted folder are kept) |
 | `createEmptyDirectories` | `false` | Create empty directories |
 | `preserveTimestamps` | `true` | Preserve files timestamps |
+| `preserveLocalPermissions` | `false` | Preserve original file permissions: uploads give the server file the local file's mode, downloads the reverse (overridden permissions take precedence) |
+| `useTempFile` | `true` | Use a temporary file during upload (SFTP, local folders): write to a temporary name and rename it into place, so an interrupted upload never leaves a half-written file. Off: write in place |
 | `warnOnNewerRemote` | `timestampAndSize` | Warn when uploading over newer file: `none`, `timestampAndSize`, `content`. The warning offers **Merge and Upload…**, Overwrite, Compare and Skip |
 | `keepMergeBase` | `false` | Keep base copies for merging: the content of each transferred file (up to 2 MB) is kept in the extension's storage, so **Merge and Upload** is a three-way merge. Without a base the server's differences show as changes to take or leave. Turning it off deletes the copies |
 | `filePermissions` | `""` | Override default permissions on files (octal, e.g. `"644"`; empty = server default) |
@@ -68,7 +70,7 @@ for the team); turning it off moves it back. Neovim's settings buffer (`a`) crea
 | Key | Applies to | Description |
 |---|---|---|
 | `id`, `name` | all | Unique id and display name. |
-| `type` | all | `sftp`, `ftp`, `ftps` (explicit), `ftps-implicit`, `webdav`, `local` |
+| `type` | all | `sftp`, `ftp`, `ftps` (explicit), `ftps-implicit`, `webdav`, `local`, `inplace` (In place: the project already lies under the web server's document root — nothing is transferred; mappings give web paths for Open in Browser, and the Remote Host shows the project folder) |
 | `host` | all but `local` | Host name; for WebDAV the full endpoint URL. |
 | `port` | | Defaults: SFTP 22, FTP/FTPS 21, implicit FTPS 990. |
 | `username` | | |
@@ -84,7 +86,11 @@ for the team); turning it off moves it back. Neovim's settings buffer (`a`) crea
 | `webdavAuth` | WebDAV | `basic`, `digest`, `none` |
 | `encoding` | FTP | File name encoding: `utf8`, `latin1`, `ascii`, `utf16le`. |
 | `maxConnections` | all | Connection pool size. Default: SFTP 2, others 4. |
-| `keepAliveSeconds` | SFTP | SSH keep-alive interval, `0` disables. Default 30. |
+| `keepAliveSeconds` | SFTP, FTP | SFTP: SSH keep-alive interval, `0` disables (default 30). FTP: send the keep-alive command on idle connections every N seconds (default off). |
+| `keepAliveCommand` | FTP | Keep-alive command, default `NOOP`. |
+| `hiddenFiles` | FTP | Show and process hidden files (default `true`). Off: dot files are not listed, downloaded or synchronized. |
+| `alwaysUseList` | FTP | Use `LIST` instead of `MLSD` (for servers with broken MLSD listings). |
+| `listInFolder` | FTP | Compatible with old servers: change into each folder and `LIST` it without a path. |
 | `allowShellCommands` | SFTP | Allow `sha1sum` over SSH for fast content comparison during sync. Default `false`. |
 | `sudo` | SFTP | Use sudo to run the SFTP server: the session runs `sudo -n <sftp-server>` over SSH, for files owned by root or the web server user. The login user needs passwordless sudo for that program. |
 | `sftpServerPath` | SFTP | With `sudo`: path of `sftp-server` on the server. Empty: the first of `/usr/lib/openssh/sftp-server`, `/usr/libexec/openssh/sftp-server`, `/usr/lib/ssh/sftp-server`, `/usr/libexec/sftp-server`, `/usr/lib/sftp-server` that exists. |

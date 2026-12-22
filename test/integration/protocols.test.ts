@@ -71,6 +71,13 @@ const cases: Case[] = [
     make: () => new FtpClient({ host: '127.0.0.1', port: 2121, username: 'tester', tls: false, allowUntrustedCertificate: false }, ctx()),
   },
   {
+    name: 'FTP (ProFTPD, LIST instead of MLSD, listing inside folders)',
+    port: 2121,
+    base: '/',
+    chmod: true,
+    make: () => new FtpClient({ host: '127.0.0.1', port: 2121, username: 'tester', tls: false, allowUntrustedCertificate: false, alwaysUseList: true, listInFolder: true }, ctx()),
+  },
+  {
     name: 'FTPS explicit (self-signed, accepted)',
     port: 2121,
     base: '/',
@@ -236,6 +243,42 @@ for (const c of cases) {
     });
   });
 }
+
+describe('FTP options', () => {
+  test('"Show and process hidden files" off hides dot files; a recursive delete still removes them', async () => {
+    await waitForServer(2121);
+    const make = (hiddenFiles: boolean) =>
+      new FtpClient({ host: '127.0.0.1', port: 2121, username: 'tester', tls: false, allowUntrustedCertificate: false, hiddenFiles }, ctx());
+    const all = make(true);
+    const visible = make(false);
+    await Promise.all([all.connect(), visible.connect()]);
+    const dir = `/hidden-${randomBytes(4).toString('hex')}`;
+    try {
+      await all.mkdirp(`${dir}/.cache`);
+      await all.writeFile(`${dir}/.env`, Buffer.from('x'));
+      await all.writeFile(`${dir}/index.php`, Buffer.from('x'));
+      assert.deepEqual((await all.list(dir)).map((e) => e.name).sort(), ['.cache', '.env', 'index.php']);
+      assert.deepEqual((await visible.list(dir)).map((e) => e.name), ['index.php']);
+      assert.equal((await visible.stat(`${dir}/.env`))?.type, 'file', 'stat still sees hidden files');
+      await visible.deleteDir(dir, true);
+      assert.equal(await all.stat(dir), undefined);
+    } finally {
+      await all.deleteDir(dir, true).catch(() => undefined);
+      await Promise.all([all.close(), visible.close()]);
+    }
+  });
+
+  test('keep-alive sends the configured command', async () => {
+    const client = new FtpClient({ host: '127.0.0.1', port: 2121, username: 'tester', tls: false, allowUntrustedCertificate: false, keepAliveCommand: 'PWD' }, ctx());
+    await client.connect();
+    try {
+      await client.keepAlive();
+      assert.ok(client.connected);
+    } finally {
+      await client.close();
+    }
+  });
+});
 
 describe('SFTP sudo', () => {
   const key = () => ctx({ password: undefined, privateKey: readFileSync('test/fixtures/id_ed25519') });

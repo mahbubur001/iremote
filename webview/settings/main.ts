@@ -29,6 +29,7 @@ let dirty = false;
 let status: { kind: 'info' | 'error' | 'ok'; text: string } | undefined;
 let query = '';
 let advancedOpen = false;
+let logLevel: 'errors' | 'brief' | 'details' = 'brief';
 let requestSeq = 0;
 const pending = new Map<number, (r: Result) => void>();
 /** Servers edited since the last save (dot in the server list). */
@@ -42,13 +43,15 @@ const TYPE_LABELS: Record<ServerType, string> = {
   'ftps-implicit': 'FTPS (implicit)',
   webdav: 'WebDAV',
   local: 'Local folder',
+  inplace: 'In place',
 };
-type Family = 'sftp' | 'ftp' | 'webdav' | 'local';
+type Family = 'sftp' | 'ftp' | 'webdav' | 'local' | 'inplace';
 const FAMILIES: [Family, string, string][] = [
   ['sftp', 'SFTP', 'SSH file transfer'],
   ['ftp', 'FTP / FTPS', 'Plain or TLS'],
   ['webdav', 'WebDAV', 'HTTP(S) server'],
   ['local', 'Local', 'Mounted folder'],
+  ['inplace', 'In place', 'Project is the web root'],
 ];
 const family = (t: ServerType): Family => (t.startsWith('ftp') ? 'ftp' : (t as Family));
 const isSecure = (t: ServerType) => t === 'sftp' || t.startsWith('ftps');
@@ -111,6 +114,7 @@ const secretFor = (id: string): SecretChange => (secretChanges[id] ??= { savePas
 /** "user@host:port", the folder of a local server, or a hint when nothing is set yet. */
 const subline = (s: UiServer): string => {
   if (s.type === 'local') return s.rootPath || 'No folder chosen';
+  if (s.type === 'inplace') return s.webUrl || 'Project folder';
   if (s.type === 'webdav') return s.host.replace(/^https?:\/\//, '') || 'No URL';
   if (!s.host) return 'No host';
   const port = s.port && s.port !== DEFAULT_PORTS[s.type] ? `:${s.port}` : '';
@@ -135,6 +139,7 @@ const GLYPHS: Record<Family, string> = {
   ftp: 'M7 20V4M3 8l4-4 4 4M17 4v16M13 16l4 4 4-4',
   webdav: 'M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM3 12h18M12 3a14 14 0 0 1 0 18M12 3a14 14 0 0 0 0 18',
   local: 'M3 7.5V18a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V9.5a2 2 0 0 0-2-2h-7L10 5H5a2 2 0 0 0-2 2.5z',
+  inplace: 'M3 11.5 12 4l9 7.5M5.5 9.5V20h13V9.5M10 20v-5.5h4V20',
 };
 const glyph = (f: Family): SVGSVGElement => {
   const svg = document.createElementNS(SVG_NS, 'svg');
@@ -714,7 +719,7 @@ const rowOf = (s: UiServer) => listEl?.querySelector<HTMLElement>(`.server[data-
 const serverMenu = (s: UiServer): MenuItem[] => {
   const p = project();
   return [
-    { label: 'Test connection', icon: 'plug', run: () => void runTest(s) },
+    { label: 'Test connection', icon: 'plug', disabled: s.type === 'inplace', run: () => void runTest(s) },
     { label: p?.defaultServer === s.id ? 'Unset default' : 'Use as default', icon: p?.defaultServer === s.id ? 'star-full' : 'star-empty', run: () => toggleDefault(s) },
     'separator',
     { label: 'Rename', icon: 'edit', keys: 'F2', run: () => startRename(s) },
@@ -1297,7 +1302,7 @@ const renderHead = () => {
       { class: 'title-row' },
       typeTile(s.type, 'lg'),
       h('div', { class: 'title-text' }, nameInput, metaEl),
-      h('div', { class: 'actions' }, testPillEl, button('Test connection', () => void runTest(s), { icon: 'plug', disabled: testing }), star, more),
+      h('div', { class: 'actions' }, testPillEl, s.type === 'inplace' ? null : button('Test connection', () => void runTest(s), { icon: 'plug', disabled: testing }), star, more),
     ),
     h(
       'div',
@@ -1368,7 +1373,9 @@ const changeType = (s: UiServer, t: ServerType) => {
     if (!/^https?:\/\//.test(s.host)) s.host = s.host ? `https://${s.host}` : 'https://';
   } else if (s.type === 'webdav') s.host = s.host.replace(/^https?:\/\//, '').replace(/\/.*$/, '');
   if (t === 'local' && s.type !== 'local') s.rootPath = '';
-  if (t !== 'local' && s.type === 'local') s.rootPath = '/';
+  if (t !== 'local' && (s.type === 'local' || s.type === 'inplace')) s.rootPath = '/';
+  // In place: the project folder is the server; each mapping only gives the web path of a local folder.
+  if (t === 'inplace') s.mappings.forEach((m) => (m.remote = `/${m.local.replace(/^\/+/, '')}`));
   s.type = t;
   markDirty(s);
   renderContent();
@@ -1414,7 +1421,15 @@ const serverCard = (s: UiServer) => {
       ),
     );
   }
-  if (s.type === 'local') {
+  if (s.type === 'inplace') {
+    rows.push(
+      h(
+        'p',
+        { class: 'hint' },
+        'The web server already serves this project (it lies under its document root), so nothing is copied. Set the web server URL and the web path of each mapping for Open in Browser; the Remote Host shows the project folder.',
+      ),
+    );
+  } else if (s.type === 'local') {
     rows.push(
       field(
         'Folder',
@@ -1446,7 +1461,7 @@ const serverCard = (s: UiServer) => {
 };
 
 const authCard = (s: UiServer) => {
-  if (s.type === 'local') return null;
+  if (s.type === 'local' || s.type === 'inplace') return null;
   const rows: Node[] = [];
   const username = (placeholder = 'user') =>
     field('Username', textInput(s.username, (v) => ((s.username = v), markDirty(s)), { id: 'username', placeholder }), { id: 'username' });
@@ -1540,7 +1555,7 @@ const authCard = (s: UiServer) => {
 
 const pathsCard = (s: UiServer) => {
   const rows: Node[] = [];
-  if (s.type !== 'local') {
+  if (s.type !== 'local' && s.type !== 'inplace') {
     const rootInput = pathField(s.rootPath, (v) => ((s.rootPath = v), markDirty(s)), {
       id: 'root-path',
       placeholder: '/',
@@ -1592,6 +1607,7 @@ const visibilityCard = (s: UiServer) =>
   );
 
 const advancedCard = (s: UiServer) => {
+  if (s.type === 'inplace') return null;
   const rows: Node[] = [];
   const pairs: Node[] = [];
   if (s.type === 'sftp') {
@@ -1614,6 +1630,10 @@ const advancedCard = (s: UiServer) => {
     );
   }
   if (s.type.startsWith('ftp')) {
+    pairs.push(
+      field('Keep-alive every (s)', textInput(s.keepAliveSeconds?.toString(), (v) => ((s.keepAliveSeconds = v ? Number(v) : undefined), markDirty(s)), { id: 'keepalive', placeholder: 'off' }), { id: 'keepalive' }),
+      field('Keep-alive command', textInput(s.keepAliveCommand, (v) => ((s.keepAliveCommand = v || undefined), markDirty(s)), { id: 'keepalive-cmd', mono: true, placeholder: 'NOOP' }), { id: 'keepalive-cmd' }),
+    );
     pairs.push(field('Encoding', select((s.encoding ?? 'utf8') as string, ENCODINGS.map((e) => [e, e]), (v) => ((s.encoding = v === 'utf8' ? undefined : v), markDirty(s)), 'encoding'), { id: 'encoding' }));
   }
   if (pairs.length) rows.push(h('div', { class: 'two-col' }, ...pairs));
@@ -1633,6 +1653,9 @@ const advancedCard = (s: UiServer) => {
   }
   if (s.type.startsWith('ftp')) {
     rows.push(toggle('Passive mode', s.passive !== false, (v) => ((s.passive = v), markDirty(s)), 'Off: active mode (PORT/EPRT) — the server connects back to this computer, which needs a reachable address (no NAT).'));
+    rows.push(toggle('Show and process hidden files', s.hiddenFiles !== false, (v) => ((s.hiddenFiles = v), markDirty(s)), 'Off: files and folders starting with a dot are not listed, downloaded or synchronized.'));
+    rows.push(toggle('Use LIST instead of MLSD', !!s.alwaysUseList, (v) => ((s.alwaysUseList = v || undefined), markDirty(s)), 'For servers whose MLSD listings are wrong or incomplete.'));
+    rows.push(toggle('Compatible with old servers when listing', !!s.listInFolder, (v) => ((s.listInFolder = v || undefined), markDirty(s)), 'Change into each folder and list it without a path (servers that ignore LIST arguments).'));
   }
   if (s.type === 'ftps' || s.type === 'ftps-implicit' || (s.type === 'webdav' && s.host.startsWith('https'))) {
     rows.push(
@@ -1649,7 +1672,7 @@ const advancedCard = (s: UiServer) => {
     rows.push(toggle('Disable TLS 1.3', !!s.disableTls13, (v) => ((s.disableTls13 = v || undefined), markDirty(s)), 'Negotiate at most TLS 1.2, for servers that fail transfers over TLS 1.3.'));
   }
   if (!rows.length) return null;
-  const summaryHint = s.type === 'sftp' ? 'jump host, keep-alive, connections, sudo' : s.type === 'local' ? '' : s.type === 'webdav' ? 'connections, certificates' : 'connections, encoding, passive mode';
+  const summaryHint = s.type === 'sftp' ? 'jump host, keep-alive, connections, sudo' : s.type === 'local' ? '' : s.type === 'webdav' ? 'connections, certificates' : 'connections, encoding, passive mode, listing, keep-alive';
   const details = h(
     'details',
     { class: 'card advanced', open: advancedOpen },
@@ -1679,8 +1702,10 @@ const renderMappings = (s: UiServer): Node[] => {
           label: 'Local path',
         }),
       ),
-      h('span', { class: 'arrow', 'aria-hidden': 'true' }, icon('arrow-right')),
-      field(
+      s.type === 'inplace' ? null : h('span', { class: 'arrow', 'aria-hidden': 'true' }, icon('arrow-right')),
+      s.type === 'inplace'
+        ? null
+        : field(
         'Deployment path',
         pathField(m.remote, (v) => ((m.remote = v), markDirty(s)), {
           placeholder: '/',
@@ -1911,6 +1936,18 @@ const renderOptions = (o: UiOptions): Node[] => {
       undefined,
       toggle('Overwrite up-to-date files', o.overwriteUpToDate, (v) => ((o.overwriteUpToDate = v), markDirty()), 'Upload and Download also transfer files unchanged since the last transfer; Sync offers them for upload.'),
       toggle('Preserve file timestamps', o.preserveTimestamps, (v) => ((o.preserveTimestamps = v), markDirty())),
+      toggle(
+        'Preserve original file permissions',
+        o.preserveLocalPermissions,
+        (v) => ((o.preserveLocalPermissions = v), markDirty()),
+        'Uploads give the server file the local file’s mode, downloads the reverse. Overridden permissions below take precedence.',
+      ),
+      toggle(
+        'Use a temporary file during upload',
+        o.useTempFile,
+        (v) => ((o.useTempFile = v), markDirty()),
+        'SFTP and local folders: upload to a temporary name and rename it into place, so an interrupted upload never leaves a half-written file.',
+      ),
       toggle('Create empty directories', o.createEmptyDirectories, (v) => ((o.createEmptyDirectories = v), markDirty())),
       toggle('Delete target items when source ones do not exist', o.deleteMissingTargets, (v) => ((o.deleteMissingTargets = v), markDirty()), 'Uploading or downloading a folder also deletes files on the other side that no longer exist in it (excluded paths are kept; local files go to the trash).'),
       toggle('Prompt when overwriting or deleting local items', o.confirmLocalOverwrite, (v) => ((o.confirmLocalOverwrite = v), markDirty()), 'Ask before a download replaces a local file changed since the last transfer, or deletes local files.'),
@@ -1931,6 +1968,24 @@ const renderOptions = (o: UiOptions): Node[] => {
           textInput(String(o.concurrency), (v) => ((o.concurrency = Math.min(16, Math.max(1, Number(v) || 1))), markDirty()), { id: 'concurrency', invalid: (v) => (/^\d+$/.test(v) && +v >= 1 && +v <= 16 ? undefined : '1–16') }),
           { id: 'concurrency' },
         ),
+      ),
+    ),
+    card(
+      'Logging',
+      undefined,
+      field(
+        'Operations logging',
+        segmented(
+          logLevel,
+          [
+            ['errors', 'Errors only'],
+            ['brief', 'Brief'],
+            ['details', 'Details'],
+          ],
+          (v) => ((logLevel = v), markDirty()),
+          'Operations logging',
+        ),
+        { hint: 'What the iRemote output channel records (the iremote.log.level setting, for all projects).' },
       ),
     ),
     card(
@@ -2014,11 +2069,12 @@ const validate = (): { message: string; serverId?: string; groupId?: string; tab
       if (names.has(s.name.trim())) return { message: `Duplicate server name "${s.name}" in ${p.name}.`, ...where, tab: 'connection' };
       names.add(s.name.trim());
       if (s.type === 'local' && !s.rootPath.trim()) return { message: `${s.name}: choose the target folder.`, ...where, tab: 'connection' };
-      if (s.type !== 'local' && !s.host.trim()) return { message: `${s.name}: host is required.`, ...where, tab: 'connection' };
+      if (s.type !== 'local' && s.type !== 'inplace' && !s.host.trim()) return { message: `${s.name}: host is required.`, ...where, tab: 'connection' };
       if (s.type === 'webdav' && !/^https?:\/\/.+/.test(s.host)) return { message: `${s.name}: WebDAV URL must start with http:// or https://.`, ...where, tab: 'connection' };
       if (s.port !== undefined && (!Number.isInteger(s.port) || s.port < 1 || s.port > 65535)) return { message: `${s.name}: invalid port.`, ...where, tab: 'connection' };
       if (s.type === 'sftp' && s.auth === 'key' && !s.privateKeyPath?.trim()) return { message: `${s.name}: choose a private key file.`, ...where, tab: 'connection' };
       if (s.webUrl && !/^https?:\/\/.+/.test(s.webUrl)) return { message: `${s.name}: web server URL must start with http:// or https://.`, ...where, tab: 'connection' };
+      if (s.type === 'inplace') for (const m of s.mappings) m.remote = `/${m.local.replace(/^\/+/, '')}`;
       if (s.mappings.some((m) => !m.remote.trim())) return { message: `${s.name}: every mapping needs a deployment path.`, ...where, tab: 'mappings' };
     }
     const groupNames = new Set<string>();
@@ -2060,7 +2116,7 @@ const save = (close: boolean) => {
   }
   status = { kind: 'info', text: 'Saving…' };
   renderFooter();
-  post({ type: 'save', projects, secrets: secretChanges, close });
+  post({ type: 'save', projects, secrets: secretChanges, close, logLevel });
 };
 
 const renderFooter = () => {
@@ -2108,6 +2164,7 @@ window.addEventListener('message', (event: MessageEvent<SettingsToWebview>) => {
       projects = m.projects;
       activeKey = projects.some((p) => p.key === m.activeProject) ? m.activeProject : (projects[0]?.key ?? '');
       secrets = m.secrets;
+      logLevel = m.logLevel;
       secretChanges = {};
       problems = m.problems;
       dirty = false;

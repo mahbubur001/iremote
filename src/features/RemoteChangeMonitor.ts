@@ -101,7 +101,7 @@ export class RemoteChangeMonitor implements vscode.Disposable {
     const project = this.config.projectFor(doc.uri);
     if (!project?.config.options.notifyRemoteChanges) return;
     const server = this.config.defaultServer(project);
-    if (!server || !this.servers.canConnectQuietly(server)) return;
+    if (!server || server.type === 'inplace' || !this.servers.canConnectQuietly(server)) return;
     const target = this.config.target(server);
     const remotePath = target.mapper.isDeployable(doc.uri.fsPath) ? target.mapper.toRemote(doc.uri.fsPath) : undefined;
     // Without a record of a previous transfer there is no baseline to call the server copy "changed".

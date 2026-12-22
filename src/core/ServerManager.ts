@@ -92,6 +92,9 @@ class DeferredClient implements RemoteClient {
   chmod = (p: string, m: number) => this.c.chmod(p, m);
   setMtime = (p: string, t: number) => this.c.setMtime(p, t);
   exec = (cmd: string) => this.c.exec(cmd);
+  keepAlive = async (): Promise<void> => {
+    await this.inner?.keepAlive?.();
+  };
 }
 
 export class ServerManager implements Disposable {
@@ -151,6 +154,8 @@ export class ServerManager implements Disposable {
       // SFTP multiplexes requests over one session; FTP needs one control connection per parallel transfer.
       maxConnections: server.maxConnections ?? (ftpLike ? 4 : server.type === 'sftp' ? 2 : 4),
       idleCloseMs,
+      // SFTP sends SSH keep-alives itself (keepaliveInterval); FTP gets a command on idle control connections.
+      keepAliveMs: ftpLike && (server.keepAliveSeconds ?? 0) > 0 ? server.keepAliveSeconds! * 1000 : 0,
     });
     this.pools.set(server.id, { pool, signature: sig });
     return pool;
@@ -171,7 +176,7 @@ export class ServerManager implements Disposable {
    * session (its secrets and host key are known by now). Background checks only connect in that case.
    */
   canConnectQuietly(server: ServerConfig): boolean {
-    return server.type === 'local' || this.isConnected(server.id) || this.loggedIn.has(server.id);
+    return server.type === 'local' || server.type === 'inplace' || this.isConnected(server.id) || this.loggedIn.has(server.id);
   }
 
   async disconnect(id?: string): Promise<void> {
@@ -215,7 +220,7 @@ export class ServerManager implements Disposable {
 
   /** Builds and connects the protocol client, prompting for secrets and retrying failed logins. */
   async connectClient(server: ServerConfig, shellOnly = false): Promise<{ client: RemoteClient; cleanup?: () => void }> {
-    if (server.type === 'local') {
+    if (server.type === 'local' || server.type === 'inplace') {
       const client = new LocalClient();
       await client.connect();
       return { client };
@@ -293,6 +298,10 @@ export class ServerManager implements Disposable {
             encoding: server.encoding as StringEncoding | undefined,
             passive: server.passive !== false,
             disableTls13: !!server.disableTls13,
+            hiddenFiles: server.hiddenFiles !== false,
+            alwaysUseList: !!server.alwaysUseList,
+            listInFolder: !!server.listInFolder,
+            keepAliveCommand: server.keepAliveCommand,
           },
           ctx,
         );
@@ -317,6 +326,7 @@ export class ServerManager implements Disposable {
         return { client, prompted, secretKind: 'password' };
       }
       case 'local':
+      case 'inplace':
         return { client: new LocalClient(), prompted: false, secretKind: 'password' };
     }
   }

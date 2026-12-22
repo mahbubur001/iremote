@@ -14,6 +14,7 @@ import { SyncEngine } from '../../src/core/SyncEngine';
 import { Deployer, type ConflictInfo, type DeployHooks, type DeploymentTarget } from '../../src/core/Deployer';
 import { PathMapper } from '../../src/core/PathMapper';
 import { MergeBaseStore } from '../../src/core/MergeBaseStore';
+import { resolveInPlace } from '../../src/config/inPlace';
 import { defaultOptions, type ServerConfig } from '../../src/config/schema';
 
 const slash = (p: string) => p.replace(/\\/g, '/');
@@ -419,4 +420,30 @@ test('"Keep base copies for merging" stores the transferred content per server a
 
   await bases.clear();
   assert.equal(await bases.get(target.server.id, rp('a.php')), undefined);
+});
+
+test('"In place" servers resolve to the project folder and transfers to them do nothing', async () => {
+  const { project, target, deployer, write } = await setup();
+  const inPlace = resolveInPlace({ ...target.server, type: 'inplace', rootPath: '/ignored', mappings: [{ local: 'public', remote: '/x', web: '/' }] }, project);
+  assert.equal(inPlace.rootPath, slash(project));
+  assert.deepEqual(inPlace.mappings, [{ local: 'public', remote: '/public', web: '/' }]);
+  const t: DeploymentTarget = { ...target, server: inPlace, mapper: new PathMapper(project, inPlace, []) };
+  write(project, 'public/index.php', '<?php');
+  const before = statSync(join(project, 'public/index.php')).mtimeMs;
+  const result = await deployer.upload(t, [join(project, 'public')], false);
+  assert.deepEqual([result.transferred, result.upToDate, result.failed.length], [0, 1, 0]);
+  assert.equal(statSync(join(project, 'public/index.php')).mtimeMs, before);
+});
+
+test('"Preserve original file permissions" copies the local mode; "Use a temporary file" off writes in place', { skip: process.platform === 'win32' && 'no POSIX modes' }, async () => {
+  const { project, remote, target, deployer, write } = await setup();
+  write(project, 'run.sh', '#!/bin/sh');
+  chmodSync(join(project, 'run.sh'), 0o750);
+  target.options = { ...target.options, preserveLocalPermissions: true, useTempFile: false };
+  await deployer.upload(target, [join(project, 'run.sh')], false);
+  assert.equal(statSync(join(remote, 'run.sh')).mode & 0o777, 0o750);
+  target.options = { ...target.options, filePermissions: '644' };
+  write(project, 'run.sh', '#!/bin/sh\n# v2');
+  await deployer.upload(target, [join(project, 'run.sh')], false);
+  assert.equal(statSync(join(remote, 'run.sh')).mode & 0o777, 0o644, 'overridden permissions win');
 });

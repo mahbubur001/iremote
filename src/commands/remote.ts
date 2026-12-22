@@ -6,7 +6,7 @@ import type { ResolvedServer } from '../config/ConfigStore';
 import { SERVER_TYPE_LABELS } from '../config/schema';
 import { remoteUri } from '../fs/uri';
 import { isDirStat, nodePath, type RemoteNode } from '../views/RemoteHostTree';
-import { adHocTarget, confirmUpload, guarded, remoteBasename, reportResult } from './helpers';
+import { adHocTarget, confirmUpload, transferable, guarded, remoteBasename, reportResult } from './helpers';
 import { SyncPanel } from '../webviews/SyncPanel';
 import { PermissionsPanel } from '../webviews/PermissionsPanel';
 
@@ -28,6 +28,7 @@ export const registerRemoteCommands = (s: Services): vscode.Disposable[] => {
   const parentOf = (node: PathNode): RemoteNode | undefined => tree.getParent(node);
 
   const uploadInto = async (server: ResolvedServer, targetDir: string, files: vscode.Uri[]) => {
+    if (!transferable(server)) return;
     if (!(await confirmUpload(server, files.map((f) => f.fsPath)))) return;
     const base = config.target(server);
     const pairs = files.map((f) => ({ local: f.fsPath, remote: posix.join(targetDir, basename(f.fsPath)) }));
@@ -160,7 +161,7 @@ export const registerRemoteCommands = (s: Services): vscode.Disposable[] => {
         const picked = await vscode.window.showQuickPick(
           config.uniqueServers().map((sv) => ({
             label: `${sv.id === sel ? '$(check) ' : ''}${sv.name}`,
-            description: `${SERVER_TYPE_LABELS[sv.type]} · ${sv.type === 'local' ? sv.rootPath : sv.host}`,
+            description: `${SERVER_TYPE_LABELS[sv.type]} · ${sv.type === 'local' || sv.type === 'inplace' ? sv.rootPath : sv.host}`,
             id: sv.id,
           })),
           { placeHolder: 'Show which server in Remote Host?' },

@@ -24,6 +24,12 @@ the remaining PhpStorm Deployment features:
 - `iremote` **tasks**: *Upload project* / *Upload changed files (git)* to a server or group, for `preLaunchTask`
   (PhpStorm's *Upload files before run*).
 - **Use sudo to run SFTP server** (`sudo -n sftp-server`), **Disable TLS 1.3** for FTPS, **Confirm uploading files**.
+- **In place** server type: the project already lies under the web server's document root, so nothing is copied;
+  its mappings give the web paths for Open in Browser, and the Remote Host shows the project folder.
+- FTP: **Show and process hidden files**, **Use LIST instead of MLSD**, **Compatible listing** (LIST inside each
+  folder) and **keep-alive messages** with a configurable command (sent only on idle connections).
+- Options: **Preserve original file permissions**, **Use a temporary file during upload** (on by default, as before)
+  and **Operations logging** (the `iremote.log.level` setting) in the settings dialog.
 - Fixed: uploading an empty file over FTPS with TLS 1.2 failed (the server reported a TLS decode error).
 - Neovim: the new options are in the settings buffer; a default server group uses its first server.
 

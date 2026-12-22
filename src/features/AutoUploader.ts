@@ -44,7 +44,11 @@ export class AutoUploader implements vscode.Disposable {
     if (uri.scheme !== 'file') return [];
     const project = this.config.projectFor(uri);
     if (!project || project.config.options.autoUpload === 'never') return [];
-    return this.config.defaultServers(project).map((server) => ({ project, server, target: this.config.target(server) }));
+    // In-place servers already serve the project files.
+    return this.config
+      .defaultServers(project)
+      .filter((server) => server.type !== 'inplace')
+      .map((server) => ({ project, server, target: this.config.target(server) }));
   }
 
   isEnabled(project: Project): boolean {

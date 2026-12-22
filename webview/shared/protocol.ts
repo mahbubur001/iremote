@@ -3,7 +3,7 @@
  * so it must stay free of runtime imports.
  */
 
-export type ServerType = 'sftp' | 'ftp' | 'ftps' | 'ftps-implicit' | 'webdav' | 'local';
+export type ServerType = 'sftp' | 'ftp' | 'ftps' | 'ftps-implicit' | 'webdav' | 'local' | 'inplace';
 
 export interface UiMapping {
   local: string;
@@ -34,6 +34,10 @@ export interface UiServer {
   keepAliveSeconds?: number;
   allowShellCommands?: boolean;
   disableTls13?: boolean;
+  keepAliveCommand?: string;
+  hiddenFiles?: boolean;
+  alwaysUseList?: boolean;
+  listInFolder?: boolean;
   sudo?: boolean;
   sftpServerPath?: string;
   mappings: UiMapping[];
@@ -55,6 +59,8 @@ export interface UiOptions {
   confirmRemoteDelete: boolean;
   confirmUpload: boolean;
   keepMergeBase: boolean;
+  preserveLocalPermissions: boolean;
+  useTempFile: boolean;
   overwriteUpToDate: boolean;
   confirmLocalOverwrite: boolean;
   deleteMissingTargets: boolean;
@@ -104,11 +110,13 @@ export interface SettingsInit {
   secrets: Record<string, SecretState>;
   problems: string[];
   pathSeparator: string;
+  /** PhpStorm "Operations logging": the iremote.log.level setting. */
+  logLevel: 'errors' | 'brief' | 'details';
 }
 
 export type SettingsToHost =
   | { type: 'ready' }
-  | { type: 'save'; projects: UiProject[]; secrets: Record<string, SecretChange>; close: boolean }
+  | { type: 'save'; projects: UiProject[]; secrets: Record<string, SecretChange>; close: boolean; logLevel: 'errors' | 'brief' | 'details' }
   | { type: 'cancel' }
   | { type: 'test'; requestId: number; projectKey: string; server: UiServer; secret?: SecretChange }
   | { type: 'detectRoot'; requestId: number; projectKey: string; server: UiServer; secret?: SecretChange }

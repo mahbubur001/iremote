@@ -29,6 +29,14 @@ export interface FtpOptions {
   passive?: boolean;
   /** Negotiate at most TLS 1.2 (PhpStorm "Disable TLS 1.3"). */
   disableTls13?: boolean;
+  /** PhpStorm "Show and process hidden files" (default true): false hides dot files from listings. */
+  hiddenFiles?: boolean;
+  /** PhpStorm "Use LIST command instead of MLSD". */
+  alwaysUseList?: boolean;
+  /** PhpStorm "Compatible with old version of listing children": change into a folder and LIST it without a path. */
+  listInFolder?: boolean;
+  /** Command sent to keep an idle connection open (default NOOP). */
+  keepAliveCommand?: string;
 }
 
 const EMPTY_TLS13_UPLOAD_WAIT_MS = 1000;
@@ -214,7 +222,9 @@ export class FtpClient implements RemoteClient {
 
     this.features = await client.features().catch(() => new Map<string, string>());
     const mlsd = this.features.has('MLST') || this.features.has('MLSD');
-    if (mlsd) client.availableListCommands = ['MLSD', 'LIST -a', 'LIST'];
+    // "-a" asks for hidden files; servers that do not know it fall back to plain LIST.
+    const lists = opts.hiddenFiles === false ? ['LIST'] : ['LIST -a', 'LIST'];
+    client.availableListCommands = mlsd && !opts.alwaysUseList ? ['MLSD', ...lists] : lists;
     this.capabilities.reliableMtime = mlsd || this.features.has('MDTM');
     this.capabilities.setMtime = this.features.has('MFMT');
     this.home = await client.pwd().catch(() => '/');
@@ -291,8 +301,27 @@ export class FtpClient implements RemoteClient {
   }
 
   async list(path: string): Promise<RemoteEntry[]> {
+    const all = await this.listAll(path);
+    return this.opts.hiddenFiles === false ? all.filter((e) => !e.name.startsWith('.')) : all;
+  }
+
+  async keepAlive(): Promise<void> {
+    await this.run('keep-alive', '', (c) => c.send(this.opts.keepAliveCommand?.trim() || 'NOOP'));
+  }
+
+  /** The listing including hidden files (stat and recursive deletes must see everything). */
+  private async listAll(path: string): Promise<RemoteEntry[]> {
     await this.requireExisting(path, 'dir');
-    const items = await this.run('list', path, async (c) => c.list(await c.protectWhitespace(path)));
+    const items = await this.run('list', path, async (c) => {
+      if (!this.opts.listInFolder) return c.list(await c.protectWhitespace(path));
+      const cwd = await c.pwd();
+      await c.cd(path);
+      try {
+        return await c.list();
+      } finally {
+        await c.cd(cwd).catch(() => undefined);
+      }
+    });
     const result: RemoteEntry[] = [];
     for (const info of items) {
       if (info.name === '.' || info.name === '..') continue;
@@ -343,7 +372,7 @@ export class FtpClient implements RemoteClient {
     const name = posix.basename(norm);
     let entries: RemoteEntry[];
     try {
-      entries = await this.list(parent);
+      entries = await this.listAll(parent);
     } catch (e) {
       if (e instanceof RemoteError && e.code === 'NotFound') return undefined;
       throw e;
@@ -468,7 +497,7 @@ export class FtpClient implements RemoteClient {
 
   async deleteDir(path: string, recursive: boolean): Promise<void> {
     if (recursive) {
-      for (const entry of await this.list(path)) {
+      for (const entry of await this.listAll(path)) {
         const child = posix.join(path, entry.name);
         if (entry.type === 'dir') await this.deleteDir(child, true);
         else await this.deleteFile(child);

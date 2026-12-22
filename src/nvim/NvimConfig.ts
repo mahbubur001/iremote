@@ -1,4 +1,5 @@
 import { promises as fs, watch, type FSWatcher } from 'node:fs';
+import { resolveInPlace } from '../config/inPlace';
 import { homedir } from 'node:os';
 import { dirname, join, resolve, sep } from 'node:path';
 import { PathMapper } from '../core/PathMapper';
@@ -143,7 +144,7 @@ export class NvimConfig implements ServerSource {
       const data = project.config.globalServerData?.[s.id] ?? { mappings: [], excludedLocal: [], excludedRemote: [] };
       return { ...s, ...data, scope: 'global', project };
     });
-    return [...own, ...global];
+    return [...own, ...global].map((s) => resolveInPlace(s, project.root));
   }
 
   uniqueServers(): NvimServer[] {

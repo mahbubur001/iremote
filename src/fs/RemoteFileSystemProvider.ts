@@ -182,7 +182,8 @@ export class RemoteFileSystemProvider implements vscode.FileSystemProvider, vsco
     const mode = /^[0-7]{3,4}$/.test(project.config.options.filePermissions) ? parseInt(project.config.options.filePermissions, 8) : undefined;
     const st = await this.run(uri, async (c) => {
       const data = Buffer.from(content);
-      await writeReplacing(c, path, (p) => c.writeFile(p, data), (tmp) => void this.pool(uri).pool.use((c2) => c2.deleteFile(tmp)).catch(() => undefined));
+      if (!project.config.options.useTempFile) await c.writeFile(path, data);
+      else await writeReplacing(c, path, (p) => c.writeFile(p, data), (tmp) => void this.pool(uri).pool.use((c2) => c2.deleteFile(tmp)).catch(() => undefined));
       if (!existing && mode !== undefined && c.capabilities.chmod) await c.chmod(path, mode).catch(() => undefined);
       return c.stat(path);
     });

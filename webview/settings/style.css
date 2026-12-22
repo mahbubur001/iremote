@@ -304,6 +304,10 @@ input.mono {
   --tile: var(--vscode-charts-green, #3fb950);
 }
 
+.fam-inplace {
+  --tile: var(--vscode-terminal-ansiCyan, #39c5cf);
+}
+
 .fam-group {
   --tile: var(--vscode-charts-yellow, #d29922);
 }

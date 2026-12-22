@@ -60,6 +60,8 @@ export interface RemoteClient {
   chmod(path: string, mode: number): Promise<void>;
   setMtime(path: string, mtime: number): Promise<void>;
   exec(command: string): Promise<{ code: number; stdout: string; stderr: string }>;
+  /** Keeps an idle connection open (FTP: NOOP or the configured command). Called by the pool only while idle. */
+  keepAlive?(): Promise<void>;
 }
 
 export type RemoteErrorCode =

@@ -5,11 +5,15 @@ interface Slot {
   busy: boolean;
   dead: boolean;
   lastUsed: number;
+  /** Last keep-alive message (does not count as use: idle connections still close after idleCloseMs). */
+  lastPing: number;
 }
 
 export interface PoolOptions {
   maxConnections: number;
   idleCloseMs: number;
+  /** Send a keep-alive on connections idle this long (clients with `keepAlive`); 0 or absent: never. */
+  keepAliveMs?: number;
 }
 
 /**
@@ -99,7 +103,7 @@ export class ConnectionPool {
       this.pendingConnects--;
     }
     this.hasConnected = true;
-    const slot: Slot = { client, busy: true, dead: false, lastUsed: 0 };
+    const slot: Slot = { client, busy: true, dead: false, lastUsed: 0, lastPing: 0 };
     client.onClose(() => this.discard(slot));
     if (this.disposed) {
       await client.close();
@@ -140,18 +144,36 @@ export class ConnectionPool {
     this.open().then(next.resolve, next.reject);
   }
 
+  /** Leases an idle slot for its keep-alive message, like a short operation, so it never overlaps a transfer. */
+  private ping(slot: Slot): void {
+    if (!slot.client.keepAlive) return;
+    slot.busy = true;
+    slot.lastPing = Date.now();
+    slot.client
+      .keepAlive()
+      .catch(() => this.discard(slot))
+      .finally(() => {
+        const used = slot.lastUsed;
+        this.release(slot);
+        slot.lastUsed = used;
+      });
+  }
+
   private scheduleIdleCheck(): void {
     if (this.idleTimer) return;
+    const keepAlive = this.opts.keepAliveMs ?? 0;
     this.idleTimer = setInterval(() => {
       const now = Date.now();
       for (const slot of [...this.slots]) {
-        if (!slot.busy && now - slot.lastUsed > this.opts.idleCloseMs) this.discard(slot);
+        if (slot.busy) continue;
+        if (now - slot.lastUsed > this.opts.idleCloseMs) this.discard(slot);
+        else if (keepAlive > 0 && now - Math.max(slot.lastUsed, slot.lastPing) >= keepAlive) this.ping(slot);
       }
       if (this.slots.length === 0 && this.idleTimer) {
         clearInterval(this.idleTimer);
         this.idleTimer = undefined;
       }
-    }, Math.min(this.opts.idleCloseMs, 30_000));
+    }, Math.max(250, Math.min(this.opts.idleCloseMs, 30_000, keepAlive > 0 ? keepAlive / 2 : Infinity)));
     this.idleTimer.unref?.();
   }
 

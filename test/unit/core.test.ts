@@ -270,3 +270,25 @@ test('rsync: eligibility and command line', () => {
   assert.deepEqual(down, ['-e', 'ssh -o BatchMode=yes', 'prod:/var/www/', '/p/site/']);
   assert.deepEqual(relativeExcludes('/p/site', ['/p/site/a/b', '/p/other', '/p/site']), ['a/b']);
 });
+
+test('ConnectionPool sends keep-alives only on idle connections and still closes them after idleCloseMs', async () => {
+  const pings: number[] = [];
+  let inUse = false;
+  class PingClient extends FakeClient {
+    keepAlive = async () => {
+      assert.equal(inUse, false, 'never while the connection is leased');
+      pings.push(Date.now());
+    };
+  }
+  const pool = new ConnectionPool(() => new PingClient(), { maxConnections: 1, idleCloseMs: 60_000, keepAliveMs: 300 });
+  await pool.use(async () => {
+    inUse = true;
+    await new Promise((r) => setTimeout(r, 700)); // busy longer than the keep-alive interval: no ping
+    inUse = false;
+  });
+  assert.equal(pings.length, 0);
+  await new Promise((r) => setTimeout(r, 900));
+  assert.ok(pings.length >= 1, `pinged while idle (${pings.length})`);
+  assert.equal(pool.size, 1);
+  await pool.dispose();
+});

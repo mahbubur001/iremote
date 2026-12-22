@@ -1,6 +1,7 @@
 import * as vscode from 'vscode';
 import { promises as fs } from 'node:fs';
 import { dirname } from 'node:path';
+import { resolveInPlace } from './inPlace';
 import { PathMapper } from '../core/PathMapper';
 import type { DeploymentTarget } from '../core/Deployer';
 import { normalizeGlobalConfig, normalizeProjectConfig, toJson } from './normalize';
@@ -158,7 +159,7 @@ export class ConfigStore implements vscode.Disposable {
       const data = project.config.globalServerData?.[s.id] ?? { mappings: [], excludedLocal: [], excludedRemote: [] };
       return { ...s, ...data, scope: 'global', project };
     });
-    return [...own, ...global];
+    return [...own, ...global].map((s) => resolveInPlace(s, project.root));
   }
 
   allServers(): ResolvedServer[] {

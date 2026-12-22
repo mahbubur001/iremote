@@ -14,7 +14,7 @@ import {
 
 /** Server ids appear as URI authorities (iremote://<id>/path), so they are restricted to URI-safe characters. */
 export const SERVER_ID = /^[A-Za-z0-9._-]+$/;
-const SERVER_TYPES: ServerType[] = ['sftp', 'ftp', 'ftps', 'ftps-implicit', 'webdav', 'local'];
+const SERVER_TYPES: ServerType[] = ['sftp', 'ftp', 'ftps', 'ftps-implicit', 'webdav', 'local', 'inplace'];
 const AUTO_UPLOAD = ['always', 'onExplicitSave', 'never'] as const;
 const UPLOAD_AFTER_COMMIT = ['never', 'ask', 'defaultServer'] as const;
 const OVERWRITE = ['none', 'timestampAndSize', 'content'] as const;
@@ -52,6 +52,8 @@ export const normalizeOptions = (v: unknown, errors: string[]): DeploymentOption
     deleteRemoteOnLocalDelete: bool(v.deleteRemoteOnLocalDelete, d.deleteRemoteOnLocalDelete),
     createEmptyDirectories: bool(v.createEmptyDirectories, d.createEmptyDirectories),
     preserveTimestamps: bool(v.preserveTimestamps, d.preserveTimestamps),
+    preserveLocalPermissions: bool(v.preserveLocalPermissions, d.preserveLocalPermissions),
+    useTempFile: bool(v.useTempFile, d.useTempFile),
     warnOnNewerRemote: oneOf(v.warnOnNewerRemote, OVERWRITE, d.warnOnNewerRemote),
     keepMergeBase: bool(v.keepMergeBase, d.keepMergeBase),
     filePermissions: isValidPermission(filePermissions) ? filePermissions : '',
@@ -83,7 +85,7 @@ const normConnection = (v: Obj, index: number, errors: string[]): GlobalServer |
   }
   const type = oneOf(v.type, SERVER_TYPES, 'sftp');
   if (!SERVER_TYPES.includes(v.type as ServerType)) errors.push(`Server "${name}": unknown type "${String(v.type)}", using SFTP.`);
-  if (type !== 'local' && !optStr(v.host)) errors.push(`Server "${name}": host is empty.`);
+  if (type !== 'local' && type !== 'inplace' && !optStr(v.host)) errors.push(`Server "${name}": host is empty.`);
   if ('password' in v || 'passphrase' in v) {
     errors.push(`Server "${name}": passwords in the config file are ignored. They are stored securely in the OS keychain instead.`);
   }
@@ -110,6 +112,10 @@ const normConnection = (v: Obj, index: number, errors: string[]): GlobalServer |
     keepAliveSeconds: num(v.keepAliveSeconds),
     allowShellCommands: bool(v.allowShellCommands, false),
     disableTls13: type === 'ftps' || type === 'ftps-implicit' ? bool(v.disableTls13, false) || undefined : undefined,
+    keepAliveCommand: type.startsWith('ftp') ? optStr(v.keepAliveCommand) : undefined,
+    hiddenFiles: type.startsWith('ftp') ? bool(v.hiddenFiles, true) : undefined,
+    alwaysUseList: type.startsWith('ftp') ? bool(v.alwaysUseList, false) || undefined : undefined,
+    listInFolder: type.startsWith('ftp') ? bool(v.listInFolder, false) || undefined : undefined,
     sudo: type === 'sftp' ? bool(v.sudo, false) || undefined : undefined,
     sftpServerPath: type === 'sftp' ? optStr(v.sftpServerPath) : undefined,
   };

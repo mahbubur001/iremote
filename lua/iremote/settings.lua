@@ -4,7 +4,7 @@ local M = {}
 
 local ns = vim.api.nvim_create_namespace("iremote_settings")
 local TABS = { "Connection", "Mappings", "Excluded", "Options" }
-local TYPES = { "sftp", "ftp", "ftps", "ftps-implicit", "webdav", "local" }
+local TYPES = { "sftp", "ftp", "ftps", "ftps-implicit", "webdav", "local", "inplace" }
 
 local S -- dialog state (one dialog at a time)
 
@@ -96,7 +96,9 @@ local function connection_fields(s)
   end
   add("name", "Name", "text")
   add("type", "Type", "enum", { options = TYPES, labels = S.type_labels })
-  if s.type == "local" then
+  if s.type == "inplace" then
+    -- In place: the project is already under the web server's document root; only web paths matter.
+  elseif s.type == "local" then
     add("rootPath", "Folder", "path")
   else
     if s.type == "webdav" then
@@ -136,6 +138,11 @@ local function connection_fields(s)
     else
       add("_secret", "Password", "secret")
       add("passive", "Passive mode", "bool")
+      add("hiddenFiles", "Show and process hidden files", "bool")
+      add("alwaysUseList", "Use LIST instead of MLSD", "bool")
+      add("listInFolder", "Compatible listing (LIST inside the folder)", "bool")
+      add("keepAliveSeconds", "Keep-alive every (seconds, empty = off)", "number")
+      add("keepAliveCommand", "Keep-alive command (default NOOP)", "text")
       add("encoding", "File name encoding", "enum", { options = { "utf8", "latin1", "ascii", "utf16le" } })
       if s.type ~= "ftp" then
         add("allowUntrustedCertificate", "Accept untrusted certificate", "bool")
@@ -156,6 +163,8 @@ local OPTION_FIELDS = {
   { key = "deleteRemoteOnLocalDelete", label = "Delete remote files when local are deleted", kind = "bool" },
   { key = "warnOnNewerRemote", label = "Warn when uploading over newer file", kind = "enum", options = { "none", "timestampAndSize", "content" }, labels = { none = "No", timestampAndSize = "Compare timestamp & size", content = "Compare content" } },
   { key = "keepMergeBase", label = "Keep base copies for merging (VS Code)", kind = "bool" },
+  { key = "preserveLocalPermissions", label = "Preserve original file permissions", kind = "bool" },
+  { key = "useTempFile", label = "Use a temporary file during upload", kind = "bool" },
   { key = "createEmptyDirectories", label = "Create empty directories", kind = "bool" },
   { key = "preserveTimestamps", label = "Preserve files timestamps", kind = "bool" },
   { key = "filePermissions", label = "File permissions (octal, empty = default)", kind = "text" },
@@ -573,7 +582,7 @@ end
 --- "Autodetect": the server's login folder becomes the root path.
 local function detect_root()
   local entry = current()
-  if not entry or entry.server.type == "local" then
+  if not entry or entry.server.type == "local" or entry.server.type == "inplace" then
     return
   end
   notify("Connecting to " .. entry.server.name .. "…")

@@ -45,7 +45,7 @@ export const nodePath = (n: RemoteNode): string => (n.kind === 'server' ? n.serv
 
 /** "user@host:port" (the URL of a WebDAV server, the folder of a local one). */
 const addressOf = (s: ResolvedServer): string =>
-  s.type === 'local' ? s.rootPath : s.type === 'webdav' ? s.host : `${s.username ? `${s.username}@` : ''}${s.host}${s.port ? `:${s.port}` : ''}`;
+  s.type === 'local' || s.type === 'inplace' ? s.rootPath : s.type === 'webdav' ? s.host : `${s.username ? `${s.username}@` : ''}${s.host}${s.port ? `:${s.port}` : ''}`;
 
 /**
  * PhpStorm's Remote Host tool window: one server at a time, its folders lazily listed. Rendered by a webview
@@ -326,7 +326,7 @@ export class RemoteHostTree implements vscode.WebviewViewProvider, vscode.Dispos
       rootPath: s.rootPath || '/',
       scope: s.scope,
       isDefault: this.config.defaultServer(s.project)?.id === s.id && !this.config.defaultGroup(s.project),
-      connected: s.type === 'local' || this.servers.isConnected(s.id),
+      connected: s.type === 'local' || s.type === 'inplace' || this.servers.isConnected(s.id),
     }));
     const target = current && this.config.target(current);
     this.post({

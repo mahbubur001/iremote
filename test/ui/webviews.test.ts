@@ -5,7 +5,7 @@
  */
 import { after, before, describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { execFileSync } from 'node:child_process';
@@ -350,9 +350,18 @@ describe('webviews in VS Code', { timeout: 240_000 }, () => {
         await win.keyboard.type('1');
       };
       const onServer = join(serverRoot, 'site', 'merge.php');
+      // The base copy is written after the upload is recorded: changing the server copy before that would race it.
+      const baseCopies = () => {
+        const root = join(userData, 'User', 'workspaceStorage');
+        return readdirSync(root).flatMap((d) => {
+          const dir = join(root, d, 'itemcoder.iremote', 'merge-base');
+          return existsSync(dir) ? readdirSync(dir).filter((f) => !f.endsWith('.tmp')) : [];
+        }).length;
+      };
+      const before = baseCopies();
       await openFile('merge.php');
       await quickUpload();
-      await eventually(() => existsSync(onServer), 'first upload (keeps the base copy)');
+      await eventually(() => existsSync(onServer) && baseCopies() > before, 'first upload (keeps the base copy)');
       writeFileSync(onServer, 'line 1 (server)\nline 2\nline 3\n');
       writeFileSync(join(workspace, 'merge.php'), 'line 1\nline 2\nline 3 (local)\n');
       await win.waitForTimeout(500);
@@ -501,6 +510,33 @@ describe('webviews in VS Code', { timeout: 240_000 }, () => {
       await shot('group-switcher');
       assert.deepEqual(await popup.locator('.srv .two > span:first-child').allTextContents().then((t) => t.map((x) => x.trim()).slice(0, 2)), ['UI Local', 'Mirror']);
       await win.keyboard.press('Escape');
+    });
+
+    it('"In place" servers need no host: only web paths', async () => {
+      await win.locator('.tab', { hasText: 'Deployment' }).first().click();
+      await st.locator('.add-server').click();
+      await win.keyboard.type('Docroot');
+      await win.keyboard.press('Enter');
+      await st.locator('.type-card', { hasText: 'In place' }).click();
+      await st.locator('.card', { hasText: 'already serves this project' }).waitFor();
+      assert.equal(await st.locator('#host').count(), 0, 'no host field');
+      await st.locator('#web-url').fill('http://localhost:8080');
+      await st.locator('.tabs button', { hasText: 'Mappings' }).click();
+      assert.equal(await st.getByText('Deployment path', { exact: true }).count(), 0, 'no deployment path');
+      await shot('inplace-mappings');
+      await st.locator('.footer button', { hasText: 'Apply' }).click();
+      const file = join(userData, 'User', 'globalStorage', 'itemcoder.iremote', 'servers.json');
+      await eventually(() => existsSync(file) && /"type": "inplace"/.test(readFileSync(file, 'utf8')), 'the in-place server is saved');
+    });
+
+    it('Options: preserve permissions, temporary file, operations logging', async () => {
+      await st.locator('.side-foot button', { hasText: 'Options' }).click();
+      await st.locator('.switch-row', { hasText: 'Preserve original file permissions' }).locator('.switch-title').click();
+      await st.locator('.seg[aria-label="Operations logging"] button', { hasText: 'Errors only' }).click();
+      await shot('options-new');
+      await st.locator('.footer button', { hasText: 'Apply' }).click();
+      await eventually(() => /"preserveLocalPermissions": true/.test(readFileSync(join(workspace, '.vscode', 'iremote.json'), 'utf8')), 'the option is saved');
+      await eventually(() => /"iremote.log.level":\s*"errors"/.test(readFileSync(join(userData, 'User', 'settings.json'), 'utf8')), 'the log level setting is written');
     });
   });
 });

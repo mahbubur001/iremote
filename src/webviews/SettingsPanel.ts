@@ -46,7 +46,7 @@ const connectionOnly = (s: UiServer): GlobalServer => {
 const connectionKey = (s: UiServer, secret: SecretChange | undefined): string =>
   JSON.stringify([
     s.id, s.type, s.host, s.port, s.username, s.auth, s.privateKeyPath, s.sshConfigHost, s.jumpHost, s.passive,
-    s.allowUntrustedCertificate, s.trustedCertificateFingerprint, s.webdavAuth, s.encoding, s.disableTls13, s.sudo, s.sftpServerPath,
+    s.allowUntrustedCertificate, s.trustedCertificateFingerprint, s.webdavAuth, s.encoding, s.disableTls13, s.sudo, s.sftpServerPath, s.hiddenFiles, s.alwaysUseList, s.listInFolder,
     secret?.password, secret?.passphrase,
   ]);
 
@@ -200,7 +200,8 @@ export class SettingsPanel {
       if (owner) active = projectKey(owner);
     }
     this.openedGlobals = globalServersOf(projects);
-    this.post({ type: 'init', projects, activeProject: active, selectedServer, secrets, problems: config.problems, pathSeparator: sep });
+    const logLevel = vscode.workspace.getConfiguration('iremote').get<'errors' | 'brief' | 'details'>('log.level', 'brief');
+    this.post({ type: 'init', projects, activeProject: active, selectedServer, secrets, problems: config.problems, pathSeparator: sep, logLevel });
   }
 
   private project(key: string): Project | undefined {
@@ -217,6 +218,9 @@ export class SettingsPanel {
         this.panel.dispose();
         return;
       case 'save':
+        if (m.logLevel !== vscode.workspace.getConfiguration('iremote').get('log.level', 'brief')) {
+          await vscode.workspace.getConfiguration('iremote').update('log.level', m.logLevel, vscode.ConfigurationTarget.Global);
+        }
         return this.save(m.projects, m.secrets, m.close);
       case 'test':
         return this.withSession(m.requestId, m.server, m.secret, 'fresh', async (c) => {

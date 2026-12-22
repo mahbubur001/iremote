@@ -17,6 +17,9 @@ dialogs as PhpStorm's **Deployment** settings and **Remote Host** tool window.
 | Deployment settings (Connection / Mappings / Excluded Paths) | **Deployment Settings…** dialog with the same tabs, opened as a popup over the window (`iremote.settings.openIn`) |
 | Server types SFTP, FTP, FTPS, WebDAV, Local or mounted folder | ✓ (FTPS explicit and implicit; *Disable TLS 1.3*) |
 | Use sudo to run SFTP server | ✓ `sudo -n sftp-server` (passwordless sudo) |
+| In place server (project under the web server's document root) | ✓ nothing is transferred; web paths for Open in Browser |
+| FTP: show and process hidden files, LIST instead of MLSD, compatible listing, keep-alive messages / command | ✓ |
+| Preserve original file permissions, use a temporary file during upload, operations logging | ✓ |
 | Default server, "Visible only for this project" | ✓ (unchecked = shared across projects, mappings stay per project) |
 | Upload changed files automatically: Always / On explicit save / Never | ✓ |
 | Skip external changes, delete remote files when local are deleted | ✓ |

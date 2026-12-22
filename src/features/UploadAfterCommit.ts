@@ -93,6 +93,7 @@ export class UploadAfterCommit implements vscode.Disposable {
       const project = this.config.projectFor(uri);
       const server = project && this.config.defaultServer(project);
       if (!project || !server || project.config.options.uploadAfterCommit === 'never') continue;
+      if (this.config.defaultServers(project).every((sv) => sv.type === 'inplace')) continue; // already on the web server
       if (!this.config.target(server).mapper.isDeployable(uri.fsPath)) continue;
       const key = project.folder.uri.toString();
       byProject.set(key, [...(byProject.get(key) ?? []), uri]);

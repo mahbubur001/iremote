@@ -5,7 +5,7 @@ import type { Services } from '../services';
 import type { Project } from '../config/ConfigStore';
 import type { AutoUploadMode } from '../config/schema';
 import { remoteUri } from '../fs/uri';
-import { confirmUpload, defaultOrPick, groupByProject, guarded, pickTargets, pickServer, pickServers, reportResult, resolveTargets } from './helpers';
+import { transferable, confirmUpload, defaultOrPick, groupByProject, guarded, pickTargets, pickServer, pickServers, reportResult, resolveTargets } from './helpers';
 import { errorMessage, isRemoteError } from '../protocol/types';
 import { SyncPanel } from '../webviews/SyncPanel';
 import { SettingsPanel } from '../webviews/SettingsPanel';
@@ -87,7 +87,7 @@ export const registerDeploymentCommands = (s: Services): vscode.Disposable[] => 
     if (groups.size === 0) return noTargets();
     for (const [project, paths] of groups) {
       const chosen = await pickServers(config, project, s.context.workspaceState, 'Upload to these servers…', (sv) =>
-        paths.some((p) => !!config.target(sv).mapper.toRemote(p)),
+        sv.type !== 'inplace' && paths.some((p) => !!config.target(sv).mapper.toRemote(p)),
       );
       if (chosen.length && !(await confirmUpload(chosen, paths))) continue;
       await Promise.all(
@@ -113,7 +113,7 @@ export const registerDeploymentCommands = (s: Services): vscode.Disposable[] => 
       // A server group (as default server or picked) uploads to every member, in parallel.
       const fromDefault = useDefault ? config.defaultServers(project) : [];
       const servers = fromDefault.length ? fromDefault : await pickTargets(config, project, 'Upload to…');
-      const usable = servers.filter((server) => {
+      const usable = servers.filter(transferable).filter((server) => {
         if (paths.some((p) => config.target(server).mapper.toRemote(p))) return true;
         void vscode.window.showWarningMessage(`${basename(paths[0])} is not mapped on ${server.name}. Check the Mappings tab in Deployment Settings.`, 'Open Settings').then(
           (c) => c && vscode.commands.executeCommand('iremote.openSettings', server.id),
@@ -158,7 +158,7 @@ export const registerDeploymentCommands = (s: Services): vscode.Disposable[] => 
     if (groups.size === 0) return noTargets();
     for (const [project, paths] of groups) {
       const server = useDefault ? await defaultOrPick(config, project, 'Download from…') : await pickServer(config, project, 'Download from…');
-      if (!server) continue;
+      if (!server || !transferable(server)) continue;
       const target = config.target(server);
       const remotes = paths.map((p) => target.mapper.toRemote(p)).filter((r): r is string => !!r);
       if (remotes.length === 0) {
@@ -188,7 +188,7 @@ export const registerDeploymentCommands = (s: Services): vscode.Disposable[] => 
     const project = config.projectFor(local);
     if (!project) return noTargets();
     const server = useDefault ? await defaultOrPick(config, project, 'Compare with…') : await pickServer(config, project, 'Compare with…');
-    if (!server) return;
+    if (!server || !transferable(server)) return;
     const target = config.target(server);
     const remote = target.mapper.toRemote(local.fsPath);
     if (!remote) return void vscode.window.showWarningMessage(`${basename(local.fsPath)} is not mapped on ${server.name}.`);
@@ -241,7 +241,7 @@ export const registerDeploymentCommands = (s: Services): vscode.Disposable[] => 
         if (groups.size === 0) return noTargets();
         for (const [project, paths] of groups) {
           const server = await pickServer(config, project, 'Sync with deployed to…');
-          if (server) SyncPanel.show(s, server, paths);
+          if (server && transferable(server)) SyncPanel.show(s, server, paths);
         }
       }),
     ),

@@ -68,9 +68,10 @@ const TYPE_GLYPH: Record<string, string> = {
   ftp: svg('<path d="M5 13V3M2.5 5.5 5 3l2.5 2.5M11 3v10M8.5 10.5 11 13l2.5-2.5"/>'),
   webdav: svg('<circle cx="8" cy="8" r="5.75"/><path d="M2.25 8h11.5M8 2.25a9 9 0 0 1 0 11.5M8 2.25a9 9 0 0 0 0 11.5"/>'),
   local: svg('<path d="M1.75 4.25v8a1 1 0 0 0 1 1h10.5a1 1 0 0 0 1-1v-6.5a1 1 0 0 0-1-1H8L6.5 3.25H2.75a1 1 0 0 0-1 1z"/>'),
+  inplace: svg('<path d="M2 7.75 8 2.75l6 5M3.75 6.5v7h8.5v-7M6.75 13.5v-3.75h2.5v3.75"/>'),
 };
 const family = (t: ServerType) => (t.startsWith('ftp') ? 'ftp' : t);
-const TYPE_LABEL: Record<ServerType, string> = { sftp: 'SFTP', ftp: 'FTP', ftps: 'FTPS', 'ftps-implicit': 'FTPS', webdav: 'WebDAV', local: 'Local' };
+const TYPE_LABEL: Record<ServerType, string> = { sftp: 'SFTP', ftp: 'FTP', ftps: 'FTPS', 'ftps-implicit': 'FTPS', webdav: 'WebDAV', local: 'Local', inplace: 'In place' };
 const typeIcon = (t: ServerType) => `<span class="type fam-${family(t)}">${TYPE_GLYPH[family(t)]}</span>`;
 
 /** IntelliJ-style file icon: a page with a colored type label. */

@@ -6,7 +6,8 @@
  * Secrets are never part of this model; they live in VS Code SecretStorage.
  */
 
-export type ServerType = 'sftp' | 'ftp' | 'ftps' | 'ftps-implicit' | 'webdav' | 'local';
+/** 'inplace': PhpStorm's In place — the project is already in the web server's document root (see config/inPlace). */
+export type ServerType = 'sftp' | 'ftp' | 'ftps' | 'ftps-implicit' | 'webdav' | 'local' | 'inplace';
 
 export type SftpAuth = 'password' | 'key' | 'agent' | 'openssh';
 
@@ -49,8 +50,16 @@ export interface ServerConfig {
   encoding?: string;
   /** Maximum concurrent connections to this server. */
   maxConnections?: number;
-  /** SSH keep-alive interval in seconds (0 = disabled). */
+  /** Keep-alive interval in seconds (0 = disabled). SFTP: SSH keep-alives (default 30); FTP: a command on idle connections (default off). */
   keepAliveSeconds?: number;
+  /** FTP keep-alive command (default NOOP). */
+  keepAliveCommand?: string;
+  /** FTP: PhpStorm "Show and process hidden files" (default true). */
+  hiddenFiles?: boolean;
+  /** FTP: PhpStorm "Use LIST command instead of MLSD". */
+  alwaysUseList?: boolean;
+  /** FTP: PhpStorm "Compatible with old version of listing children" (LIST inside the folder, without a path). */
+  listInFolder?: boolean;
   /** Shell commands may be used over SSH for content hashing (sha1sum). */
   allowShellCommands?: boolean;
   /** FTPS: PhpStorm "Disable TLS 1.3" (negotiate at most TLS 1.2, for servers that mishandle 1.3 session tickets). */
@@ -83,6 +92,10 @@ export interface DeploymentOptions {
   createEmptyDirectories: boolean;
   /** PhpStorm: "Preserve files timestamps". */
   preserveTimestamps: boolean;
+  /** PhpStorm: "Preserve original file permissions" — uploads copy the local file's mode, downloads the server's. */
+  preserveLocalPermissions: boolean;
+  /** PhpStorm: "Use a temporary file during upload" — write to a temporary name, then rename over the file (SFTP, local). */
+  useTempFile: boolean;
   /** PhpStorm: "Warn when uploading over newer file". */
   warnOnNewerRemote: OverwriteCheck;
   /** Keep the content of each transferred file as the base revision for "Merge and Upload" (three-way merge). */
@@ -163,6 +176,8 @@ export const defaultOptions = (): DeploymentOptions => ({
   deleteRemoteOnLocalDelete: false,
   createEmptyDirectories: false,
   preserveTimestamps: true,
+  preserveLocalPermissions: false,
+  useTempFile: true,
   warnOnNewerRemote: 'timestampAndSize',
   keepMergeBase: false,
   filePermissions: '',
@@ -191,6 +206,7 @@ export const defaultPort = (type: ServerType): number | undefined => {
       return 990;
     case 'webdav':
     case 'local':
+    case 'inplace':
       return undefined;
   }
 };
@@ -202,6 +218,7 @@ export const SERVER_TYPE_LABELS: Record<ServerType, string> = {
   'ftps-implicit': 'FTPS (implicit)',
   webdav: 'WebDAV',
   local: 'Local or mounted folder',
+  inplace: 'In place',
 };
 
 export const newServer = (id: string, name: string, type: ServerType = 'sftp'): ServerConfig => ({

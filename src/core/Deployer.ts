@@ -235,6 +235,7 @@ export class Deployer {
 
   /** Uploads through a temporary file where possible (see writeReplacing); leftovers are removed over a new connection. */
   private putFile(client: RemoteClient, t: DeploymentTarget, localPath: string, remotePath: string, progress?: ProgressFn): Promise<void> {
+    if (!t.options.useTempFile) return client.upload(localPath, remotePath, progress);
     return writeReplacing(client, remotePath, (path) => client.upload(localPath, path, progress), (tmp) => this.removeLater(t, tmp));
   }
 
@@ -270,7 +271,8 @@ export class Deployer {
     if (t.options.preserveTimestamps && client.capabilities.setMtime) {
       await client.setMtime(remotePath, local.mtimeMs).catch((e) => this.hooks.log(`Cannot preserve timestamp on ${remotePath}: ${e}`));
     }
-    const mode = parseMode(t.options.filePermissions);
+    // Overridden permissions win; otherwise "Preserve original file permissions" copies the local file's mode.
+    const mode = parseMode(t.options.filePermissions) ?? (t.options.preserveLocalPermissions && process.platform !== 'win32' ? local.mode & 0o777 : undefined);
     if (mode !== undefined && client.capabilities.chmod) {
       await client.chmod(remotePath, mode).catch((e) => this.hooks.log(`Cannot chmod ${remotePath}: ${e}`));
     }
@@ -297,6 +299,11 @@ export class Deployer {
         target: remotePath,
         key: `${t.server.id}:${remotePath}`,
         run: async (client, progress) => {
+          // An in-place server already serves the project files: nothing to copy.
+          if (t.server.type === 'inplace') {
+            result.upToDate++;
+            return;
+          }
           if (opts.skipUpToDate && (await this.isUpToDate(client, t, localPath, remotePath))) {
             result.upToDate++;
             return;
@@ -503,6 +510,9 @@ export class Deployer {
       const time = new Date(remote.mtime);
       await fs.utimes(localPath, time, time).catch(() => undefined);
     }
+    if (remote?.mode !== undefined && t.options.preserveLocalPermissions && process.platform !== 'win32') {
+      await fs.chmod(localPath, remote.mode & 0o777).catch((e) => this.hooks.log(`Cannot chmod ${localPath}: ${e}`));
+    }
     this.markOwnWrite(localPath);
     await this.remember(client, t, localPath, remotePath);
   }
@@ -524,6 +534,10 @@ export class Deployer {
         target: localPath,
         key: `${t.server.id}:${remotePath}`,
         run: async (client, progress) => {
+          if (t.server.type === 'inplace') {
+            result.upToDate++;
+            return;
+          }
           if (opts.skipUpToDate && (await this.isUpToDate(client, t, localPath, remotePath, opts.remote))) {
             result.upToDate++;
             return;

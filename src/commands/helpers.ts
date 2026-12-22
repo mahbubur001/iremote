@@ -67,7 +67,7 @@ export const pickServer = async (config: ConfigStore, project: Project, placeHol
   const picked = await vscode.window.showQuickPick(
     servers.map((s) => ({
       label: s.name,
-      description: `${SERVER_TYPE_LABELS[s.type]} · ${s.type === 'local' ? s.rootPath : s.host}`,
+      description: `${SERVER_TYPE_LABELS[s.type]} · ${s.type === 'local' || s.type === 'inplace' ? s.rootPath : s.host}`,
       detail: s.id === project.config.defaultServer ? '$(star-full) Default server' : undefined,
       server: s,
     })),
@@ -96,7 +96,7 @@ export const pickServers = async (
   const last = new Set(memento.get<string[]>(key) ?? []);
   const items = servers.map((s) => ({
     label: s.name,
-    description: `${SERVER_TYPE_LABELS[s.type]} · ${s.type === 'local' ? s.rootPath : s.host}`,
+    description: `${SERVER_TYPE_LABELS[s.type]} · ${s.type === 'local' || s.type === 'inplace' ? s.rootPath : s.host}`,
     picked: last.has(s.id),
     server: s,
   }));
@@ -121,7 +121,7 @@ export const pickTargets = async (config: ConfigStore, project: Project, placeHo
     { label: 'Servers', kind: vscode.QuickPickItemKind.Separator },
     ...servers.map((s) => ({
       label: s.name,
-      description: `${SERVER_TYPE_LABELS[s.type]} · ${s.type === 'local' ? s.rootPath : s.host}`,
+      description: `${SERVER_TYPE_LABELS[s.type]} · ${s.type === 'local' || s.type === 'inplace' ? s.rootPath : s.host}`,
       detail: s.id === project.config.defaultServer ? '$(star-full) Default server' : undefined,
       targets: [s],
     })),
@@ -155,6 +155,16 @@ export const confirmUpload = async (servers: ResolvedServer | ResolvedServer[], 
     'Upload',
   );
   return choice === 'Upload';
+};
+
+/**
+ * An in-place server already serves the project files: transfers to or from it have nothing to do. Says so and
+ * returns false for such a server.
+ */
+export const transferable = (server: ResolvedServer): boolean => {
+  if (server.type !== 'inplace') return true;
+  void vscode.window.showInformationMessage(`${server.name} is an "In place" server: the web server already serves the project files, so there is nothing to transfer.`);
+  return false;
 };
 
 /** Report the outcome of a batch transfer without spamming notifications for routine success. */
