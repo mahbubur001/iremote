@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.5.1
+
+- Remote Host view options (Show Size / Date / Permissions) are kept in memory and saved in the background, so a
+  column turned on shows at once on every VS Code version.
+- 1.5.0 was not published (a release check failed); 1.5.1 contains everything listed under 1.5.0.
+
 ## 1.5.0
 
 - **Redesigned Deployment settings.** Servers are grouped into *This project* / *All projects* with protocol icons,

@@ -61,6 +61,7 @@ export class RemoteHostTree implements vscode.WebviewViewProvider, vscode.Dispos
   private editSeq = 0;
   private clipboardFilled = false;
   private busyTimer?: ReturnType<typeof setTimeout>;
+  private details?: DetailOptions;
 
   constructor(
     private readonly context: vscode.ExtensionContext,
@@ -138,6 +139,11 @@ export class RemoteHostTree implements vscode.WebviewViewProvider, vscode.Dispos
    * 1.4.0 used settings; their values seed the state once.
    */
   detailOptions(): DetailOptions {
+    this.details ??= this.storedDetails();
+    return { ...this.details };
+  }
+
+  private storedDetails(): DetailOptions {
     const stored = this.context.globalState.get<Partial<DetailOptions>>(DETAILS_KEY);
     const legacy = vscode.workspace.getConfiguration('iremote.remoteHost');
     return {
@@ -147,12 +153,14 @@ export class RemoteHostTree implements vscode.WebviewViewProvider, vscode.Dispos
     };
   }
 
+  /** The options live in memory and are persisted: reading globalState right after writing it is not guaranteed. */
   async toggleDetail(which: keyof DetailOptions): Promise<void> {
     const opts = this.detailOptions();
     opts[which] = !opts[which];
-    await this.context.globalState.update(DETAILS_KEY, opts);
+    this.details = opts;
     this.updateDetailContext();
     this.postState();
+    await this.context.globalState.update(DETAILS_KEY, opts);
   }
 
   /** Context keys the "…" menu uses to show "✓ Show …" for the enabled options. */

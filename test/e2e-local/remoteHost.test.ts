@@ -61,7 +61,11 @@ describe('Remote Host (local server)', () => {
     assert.equal(await columns('dir'), undefined, 'no size for folders');
 
     await vscode.commands.executeCommand('iremote.remote.toggleShowDate');
-    assert.match(String(await columns('two-kb.txt')), /^2\.0 KB {2}\d{4}-\d\d-\d\d \d\d:\d\d$/);
+    const file = await entry('two-kb.txt');
+    assert.ok(file.kind === 'entry');
+    // On failure, show what the view would draw: the options and the row's raw date.
+    const why = () => JSON.stringify({ options: api.remoteHost.detailOptions(), row: api.remoteHost.rowFor(file as Extract<RemoteNode, { kind: 'entry' }>) });
+    assert.match(String(await columns('two-kb.txt')), /^2\.0 KB {2}\d{4}-\d\d-\d\d \d\d:\d\d$/, why());
 
     await vscode.commands.executeCommand('iremote.remote.toggleShowPermissions');
     if (posixPerms) {
