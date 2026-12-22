@@ -1174,6 +1174,39 @@
         "mac": "cmd+alt+shift+d",
         "when": "iremote.hasServers"
       }
+    ],
+    "taskDefinitions": [
+      {
+        "type": "iremote",
+        "required": [
+          "action"
+        ],
+        "properties": {
+          "action": {
+            "type": "string",
+            "enum": [
+              "upload",
+              "uploadChanged"
+            ],
+            "enumDescriptions": [
+              "Upload the given paths (default: the whole project)",
+              "Upload the files git reports as changed or untracked"
+            ],
+            "description": "What to upload."
+          },
+          "server": {
+            "type": "string",
+            "description": "Server id (see .vscode/iremote.json); the project's default server when omitted."
+          },
+          "paths": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Paths relative to the workspace folder (action \"upload\")."
+          }
+        }
+      }
     ]
   },
   "scripts": {

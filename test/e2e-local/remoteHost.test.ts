@@ -150,3 +150,41 @@ describe('Remote Host (local server)', () => {
     });
   });
 });
+
+describe('Upload tasks (local server)', () => {
+  const workspaceRoot = () => vscode.workspace.workspaceFolders![0].uri.fsPath;
+
+  /** Runs a task and resolves with its exit code. */
+  const runTask = (task: vscode.Task): Promise<number | undefined> =>
+    new Promise((resolve, reject) => {
+      const sub = vscode.tasks.onDidEndTaskProcess((e) => {
+        if (e.execution.task.name !== task.name) return;
+        sub.dispose();
+        resolve(e.exitCode);
+      });
+      vscode.tasks.executeTask(task).then(undefined, reject);
+    });
+
+  it('"Upload project to <server>" uploads the mapped files and exits 0', async () => {
+    const config = join(workspaceRoot(), '.vscode', 'iremote.json');
+    const before = readFileSync(config, 'utf8');
+    const cfg = JSON.parse(before);
+    cfg.servers[0].mappings = [{ local: 'task-src', remote: '/task-dst', web: '/' }];
+    mkdirSync(join(workspaceRoot(), 'task-src', 'sub'), { recursive: true });
+    writeFileSync(join(workspaceRoot(), 'task-src', 'sub', 'a.txt'), 'from a task');
+    writeFileSync(config, JSON.stringify(cfg));
+    try {
+      const tasks = await vscode.tasks.fetchTasks({ type: 'iremote' });
+      const names = tasks.map((t) => t.name);
+      assert.ok(names.includes('Upload changed files (git) to E2E Local'), names.join(', '));
+      const upload = tasks.find((t) => t.name === 'Upload project to E2E Local');
+      assert.ok(upload, names.join(', '));
+      const uploaded = join(serverRoot, 'task-dst', 'sub', 'a.txt');
+      // The extension reloads the changed configuration asynchronously: run again until the mapping applies.
+      await eventually(async () => (await runTask(upload)) === 0 && existsSync(uploaded), Boolean, 15_000);
+      assert.equal(readFileSync(uploaded, 'utf8'), 'from a task');
+    } finally {
+      writeFileSync(config, before);
+    }
+  });
+});
