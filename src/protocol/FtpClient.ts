@@ -27,9 +27,13 @@ export interface FtpOptions {
   encoding?: StringEncoding;
   /** false = active mode (PORT / EPRT): the server connects back for every transfer. Default passive. */
   passive?: boolean;
+  /** Negotiate at most TLS 1.2 (PhpStorm "Disable TLS 1.3"). */
+  disableTls13?: boolean;
 }
 
 const EMPTY_TLS13_UPLOAD_WAIT_MS = 1000;
+/** TLS 1.2 has no post-handshake message to wait for; this pause is enough for the server to finish its side. */
+const EMPTY_TLS12_UPLOAD_WAIT_MS = 100;
 
 const pad = (n: number, w = 2) => String(n).padStart(w, '0');
 
@@ -114,7 +118,12 @@ export class FtpClient implements RemoteClient {
   private tlsOptions(): ConnectionOptions {
     // Chain validation is performed manually in verifyTls() so the user can pin an untrusted certificate.
     // SNI must be a host name; Node rejects IP addresses as servername.
-    return { host: this.opts.host, servername: isIP(this.opts.host) ? undefined : this.opts.host, rejectUnauthorized: false };
+    return {
+      host: this.opts.host,
+      servername: isIP(this.opts.host) ? undefined : this.opts.host,
+      rejectUnauthorized: false,
+      ...(this.opts.disableTls13 ? { maxVersion: 'TLSv1.2' as const } : {}),
+    };
   }
 
   /** Validates the control connection certificate before any credentials are sent. */
@@ -370,17 +379,22 @@ export class FtpClient implements RemoteClient {
   }
 
   /**
-   * Source for zero-byte uploads. With TLS 1.3 the client finishes the handshake before the server has processed
-   * the client's Finished message; closing an empty data channel immediately makes OpenSSL-based servers
-   * (ProFTPD, Pure-FTPd) abort with "decode error". The server's session ticket is the only post-handshake signal,
-   * so wait for it — bounded, because servers that resume sessions may not send one.
+   * Source for zero-byte uploads. Over TLS the client finishes the handshake before the server has processed the
+   * client's Finished message; closing an empty data channel immediately makes OpenSSL-based servers (ProFTPD,
+   * Pure-FTPd) abort with "decode error". With TLS 1.3 the server's session ticket is the only post-handshake signal,
+   * so wait for it — bounded, because servers that resume sessions may not send one. TLS 1.2 (a resumed session, as
+   * data connections are) sends nothing after the client's Finished, so it gets a short fixed pause.
    */
   private emptySource(c: Client): Readable {
     return new Readable({
       read() {
         const socket = c.ftp.dataSocket as TLSSocket | undefined;
-        if (!socket || typeof socket.getProtocol !== 'function' || socket.getProtocol() !== 'TLSv1.3') {
+        if (!socket || typeof socket.getProtocol !== 'function') {
           this.push(null);
+          return;
+        }
+        if (socket.getProtocol() !== 'TLSv1.3') {
+          setTimeout(() => this.push(null), EMPTY_TLS12_UPLOAD_WAIT_MS);
           return;
         }
         let ended = false;

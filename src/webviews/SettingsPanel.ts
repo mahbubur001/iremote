@@ -46,7 +46,8 @@ const connectionOnly = (s: UiServer): GlobalServer => {
 const connectionKey = (s: UiServer, secret: SecretChange | undefined): string =>
   JSON.stringify([
     s.id, s.type, s.host, s.port, s.username, s.auth, s.privateKeyPath, s.sshConfigHost, s.jumpHost, s.passive,
-    s.allowUntrustedCertificate, s.trustedCertificateFingerprint, s.webdavAuth, s.encoding, secret?.password, secret?.passphrase,
+    s.allowUntrustedCertificate, s.trustedCertificateFingerprint, s.webdavAuth, s.encoding, s.disableTls13, s.sudo, s.sftpServerPath,
+    secret?.password, secret?.passphrase,
   ]);
 
 /** The dialog closes its connection after this long without a request. */

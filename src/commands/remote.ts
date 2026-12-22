@@ -6,7 +6,7 @@ import type { ResolvedServer } from '../config/ConfigStore';
 import { SERVER_TYPE_LABELS } from '../config/schema';
 import { remoteUri } from '../fs/uri';
 import { isDirStat, nodePath, type RemoteNode } from '../views/RemoteHostTree';
-import { adHocTarget, guarded, remoteBasename, reportResult } from './helpers';
+import { adHocTarget, confirmUpload, guarded, remoteBasename, reportResult } from './helpers';
 import { SyncPanel } from '../webviews/SyncPanel';
 import { PermissionsPanel } from '../webviews/PermissionsPanel';
 
@@ -28,6 +28,7 @@ export const registerRemoteCommands = (s: Services): vscode.Disposable[] => {
   const parentOf = (node: PathNode): RemoteNode | undefined => tree.getParent(node);
 
   const uploadInto = async (server: ResolvedServer, targetDir: string, files: vscode.Uri[]) => {
+    if (!(await confirmUpload(server, files.map((f) => f.fsPath)))) return;
     const base = config.target(server);
     const pairs = files.map((f) => ({ local: f.fsPath, remote: posix.join(targetDir, basename(f.fsPath)) }));
     const target = adHocTarget(base, pairs);

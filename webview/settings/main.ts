@@ -1440,6 +1440,17 @@ const advancedCard = (s: UiServer) => {
   if (pairs.length) rows.push(h('div', { class: 'two-col' }, ...pairs));
   if (s.type === 'sftp') {
     rows.push(toggle('Allow shell commands for content comparison', !!s.allowShellCommands, (v) => ((s.allowShellCommands = v), markDirty(s)), 'Runs sha1sum on the server instead of downloading files to compare them.'));
+    rows.push(
+      toggle('Use sudo to run SFTP server', !!s.sudo, (v) => ((s.sudo = v || undefined), markDirty(s), renderBody()), 'Edit files owned by root or the web server user. Needs passwordless sudo for sftp-server (sudo -n).'),
+    );
+    if (s.sudo) {
+      rows.push(
+        field('SFTP server path', textInput(s.sftpServerPath, (v) => ((s.sftpServerPath = v || undefined), markDirty(s)), { id: 'sftp-server', mono: true, placeholder: 'Detected (/usr/lib/openssh/sftp-server, /usr/libexec/openssh/sftp-server, …)' }), {
+          id: 'sftp-server',
+          optional: true,
+        }),
+      );
+    }
   }
   if (s.type.startsWith('ftp')) {
     rows.push(toggle('Passive mode', s.passive !== false, (v) => ((s.passive = v), markDirty(s)), 'Off: active mode (PORT/EPRT) — the server connects back to this computer, which needs a reachable address (no NAT).'));
@@ -1455,8 +1466,11 @@ const advancedCard = (s: UiServer) => {
     );
     if (s.trustedCertificateFingerprint) rows.push(h('div', {}, button('Forget accepted certificate', () => ((s.trustedCertificateFingerprint = undefined), markDirty(s), renderBody()))));
   }
+  if (s.type === 'ftps' || s.type === 'ftps-implicit') {
+    rows.push(toggle('Disable TLS 1.3', !!s.disableTls13, (v) => ((s.disableTls13 = v || undefined), markDirty(s)), 'Negotiate at most TLS 1.2, for servers that fail transfers over TLS 1.3.'));
+  }
   if (!rows.length) return null;
-  const summaryHint = s.type === 'sftp' ? 'jump host, keep-alive, connections' : s.type === 'local' ? '' : s.type === 'webdav' ? 'connections, certificates' : 'connections, encoding, passive mode';
+  const summaryHint = s.type === 'sftp' ? 'jump host, keep-alive, connections, sudo' : s.type === 'local' ? '' : s.type === 'webdav' ? 'connections, certificates' : 'connections, encoding, passive mode';
   const details = h(
     'details',
     { class: 'card advanced', open: advancedOpen },
@@ -1725,6 +1739,7 @@ const renderOptions = (o: UiOptions): Node[] => {
       undefined,
       toggle('Notify about remote changes', o.notifyRemoteChanges, (v) => ((o.notifyRemoteChanges = v), markDirty()), 'When VS Code regains focus, check open files against the server and report changes made there.'),
       toggle('Confirm deleting remote files', o.confirmRemoteDelete, (v) => ((o.confirmRemoteDelete = v), markDirty())),
+      toggle('Confirm uploading files', o.confirmUpload, (v) => ((o.confirmUpload = v), markDirty()), 'Ask before manual uploads (not automatic upload).'),
     ),
     card('Permissions', undefined, permRow('Override default permissions on files', 'filePermissions', '644'), permRow('Override default permissions on folders', 'folderPermissions', '755')),
     card(

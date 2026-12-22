@@ -4,7 +4,7 @@ import { mkdtempSync, readFileSync, writeFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { randomBytes } from 'node:crypto';
-import { SftpClient } from '../../src/protocol/SftpClient';
+import { SftpClient, sudoSftpCommand } from '../../src/protocol/SftpClient';
 import { FtpClient } from '../../src/protocol/FtpClient';
 import { WebDavClient } from '../../src/protocol/WebDavClient';
 import { LocalClient } from '../../src/protocol/LocalClient';
@@ -25,6 +25,8 @@ const ctx = (extra: Partial<ConnectContext> = {}): ConnectContext => ({
 
 const tmp = mkdtempSync(join(tmpdir(), 'iremote-it-'));
 const localDir = mkdtempSync(join(tmpdir(), 'iremote-local-target-'));
+
+const sudoServer = { host: '127.0.0.1', port: 2223, username: 'tester', keepAliveSeconds: 0, useAgent: false, tryKeyboard: false };
 
 interface Case {
   name: string;
@@ -54,6 +56,14 @@ const cases: Case[] = [
       ),
   },
   {
+    // "Use sudo to run SFTP server": the SFTP protocol over `sudo -n <detected sftp-server>` on an exec channel.
+    name: 'SFTP through sudo',
+    port: 2223,
+    base: '/root',
+    chmod: true,
+    make: () => new SftpClient({ ...sudoServer, sftpCommand: sudoSftpCommand() }, ctx({ password: undefined, privateKey: readFileSync('test/fixtures/id_ed25519') })),
+  },
+  {
     name: 'FTP (ProFTPD, MLSD)',
     port: 2121,
     base: '/',
@@ -66,6 +76,13 @@ const cases: Case[] = [
     base: '/',
     chmod: true,
     make: () => new FtpClient({ host: '127.0.0.1', port: 2121, username: 'tester', tls: 'explicit', allowUntrustedCertificate: true }, ctx()),
+  },
+  {
+    name: 'FTPS explicit, TLS 1.3 disabled',
+    port: 2121,
+    base: '/',
+    chmod: true,
+    make: () => new FtpClient({ host: '127.0.0.1', port: 2121, username: 'tester', tls: 'explicit', allowUntrustedCertificate: true, disableTls13: true }, ctx()),
   },
   {
     name: 'FTP (vsftpd, LIST only)',
@@ -219,6 +236,33 @@ for (const c of cases) {
     });
   });
 }
+
+describe('SFTP sudo', () => {
+  const key = () => ctx({ password: undefined, privateKey: readFileSync('test/fixtures/id_ed25519') });
+
+  test('without sudo /root is off limits; with it the session runs as root', async () => {
+    await waitForServer(2223);
+    const plain = new SftpClient(sudoServer, key());
+    await plain.connect();
+    try {
+      await assert.rejects(plain.list('/root'), (e: unknown) => e instanceof RemoteError && e.code === 'Permission');
+    } finally {
+      await plain.close();
+    }
+    const sudo = new SftpClient({ ...sudoServer, sftpCommand: sudoSftpCommand() }, key());
+    await sudo.connect();
+    try {
+      assert.ok(Array.isArray(await sudo.list('/root')));
+    } finally {
+      await sudo.close();
+    }
+  });
+
+  test('a wrong sftp-server path fails with an explanation', async () => {
+    const client = new SftpClient({ ...sudoServer, sftpCommand: sudoSftpCommand('/nope/sftp-server') }, key());
+    await assert.rejects(client.connect(), (e: unknown) => e instanceof RemoteError && /passwordless sudo/.test(e.message));
+  });
+});
 
 describe('security', () => {
   test('SFTP refuses connection when the host key is rejected', async () => {

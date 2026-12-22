@@ -5,7 +5,7 @@ import type { Services } from '../services';
 import type { Project } from '../config/ConfigStore';
 import type { AutoUploadMode } from '../config/schema';
 import { remoteUri } from '../fs/uri';
-import { defaultOrPick, groupByProject, guarded, pickServer, pickServers, reportResult, resolveTargets } from './helpers';
+import { confirmUpload, defaultOrPick, groupByProject, guarded, pickServer, pickServers, reportResult, resolveTargets } from './helpers';
 import { errorMessage, isRemoteError } from '../protocol/types';
 import { SyncPanel } from '../webviews/SyncPanel';
 import { SettingsPanel } from '../webviews/SettingsPanel';
@@ -80,6 +80,7 @@ export const registerDeploymentCommands = (s: Services): vscode.Disposable[] => 
       const chosen = await pickServers(config, project, s.context.workspaceState, 'Upload to these servers…', (sv) =>
         paths.some((p) => !!config.target(sv).mapper.toRemote(p)),
       );
+      if (chosen.length && !(await confirmUpload(chosen[0], paths))) continue;
       await Promise.all(
         chosen.map(async (server) => {
           const target = config.target(server);
@@ -110,6 +111,7 @@ export const registerDeploymentCommands = (s: Services): vscode.Disposable[] => 
         );
         continue;
       }
+      if (!(await confirmUpload(server, paths))) continue;
       const result = await vscode.window.withProgress(
         { location: vscode.ProgressLocation.Window, title: `Uploading to ${server.name}` },
         () => deployer.upload(target, paths, target.options.warnOnNewerRemote !== 'none'),

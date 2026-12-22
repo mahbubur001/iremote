@@ -123,6 +123,10 @@ local function connection_fields(s)
       add("jumpHost", "Jump host (user@host:port)", "text")
       add("keepAliveSeconds", "Keep-alive (seconds)", "number")
       add("allowShellCommands", "Allow shell commands (sha1sum)", "bool")
+      add("sudo", "Use sudo to run SFTP server", "bool")
+      if s.sudo then
+        add("sftpServerPath", "SFTP server path (empty = detect)", "text")
+      end
     elseif s.type == "webdav" then
       add("webdavAuth", "Authentication", "enum", { options = { "basic", "digest", "none" } })
       if s.webdavAuth ~= "none" then
@@ -135,6 +139,7 @@ local function connection_fields(s)
       add("encoding", "File name encoding", "enum", { options = { "utf8", "latin1", "ascii", "utf16le" } })
       if s.type ~= "ftp" then
         add("allowUntrustedCertificate", "Accept untrusted certificate", "bool")
+        add("disableTls13", "Disable TLS 1.3", "bool")
       end
     end
     add("rootPath", "Root path", "text")
@@ -155,6 +160,7 @@ local OPTION_FIELDS = {
   { key = "folderPermissions", label = "Folder permissions (octal, empty = default)", kind = "text" },
   { key = "excludeNames", label = "Exclude items by name (comma separated)", kind = "list" },
   { key = "confirmRemoteDelete", label = "Confirm deleting remote files", kind = "bool" },
+  { key = "confirmUpload", label = "Confirm uploading files", kind = "bool" },
   { key = "overwriteUpToDate", label = "Overwrite up-to-date files", kind = "bool" },
   { key = "deleteMissingTargets", label = "Delete target items when source ones do not exist", kind = "bool" },
   { key = "confirmLocalOverwrite", label = "Prompt when overwriting or deleting local items", kind = "bool" },

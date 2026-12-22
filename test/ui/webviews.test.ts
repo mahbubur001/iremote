@@ -105,6 +105,7 @@ describe('webviews in VS Code', { timeout: 240_000 }, () => {
     if (process.platform !== 'win32') symlinkSync('assets', join(serverRoot, 'site', 'current'));
     write(join(workspace, 'hello.php'), '<?php echo 1;');
     write(join(workspace, 'notes.txt'), 'notes');
+    write(join(workspace, 'confirm.txt'), 'confirm me');
     write(join(workspace, '.vscode', 'iremote.json'), JSON.stringify({
       version: 1,
       defaultServer: 'local',
@@ -350,6 +351,29 @@ describe('webviews in VS Code', { timeout: 240_000 }, () => {
       await eventually(() => existsSync(file) && readFileSync(file, 'utf8').includes('shared.example.com'), 'the shared server is saved');
       const project = readFileSync(join(workspace, '.vscode', 'iremote.json'), 'utf8');
       assert.ok(!project.includes('shared.example.com'), 'not stored in the project file');
+    });
+
+    it('"Confirm uploading files" asks before a manual upload', async () => {
+      await st.locator('.side-foot button', { hasText: 'Options' }).click();
+      await st.locator('.switch-row', { hasText: 'Confirm uploading files' }).locator('.switch-title').click();
+      await shot('options');
+      await st.locator('.footer button', { hasText: 'Apply' }).click();
+      const saved = () => readFileSync(join(workspace, '.vscode', 'iremote.json'), 'utf8');
+      await eventually(() => /"confirmUpload":\s*true/.test(saved()), 'the option is saved', 5000).catch((e) => {
+        throw new Error(`${e.message}: ${saved()}`);
+      });
+      await win.keyboard.press(`${mod}+P`);
+      await win.keyboard.type('confirm.txt');
+      await win.locator('.quick-input-list .monaco-list-row', { hasText: 'confirm.txt' }).first().waitFor();
+      await win.keyboard.press('Enter');
+      await win.locator('.tab.active', { hasText: 'confirm.txt' }).waitFor();
+      await win.keyboard.press(isMac ? 'Meta+Alt+Shift+D' : 'Control+Alt+Shift+D');
+      await win.locator('.quick-input-widget .monaco-list-row', { hasText: 'Upload to Default Server' }).waitFor();
+      await win.keyboard.type('1');
+      await win.locator('.monaco-dialog-box', { hasText: 'will be uploaded to remote host "UI Local"' }).waitFor();
+      await shot('confirm-upload');
+      await answerDialog('Upload');
+      await eventually(() => existsSync(join(serverRoot, 'site', 'confirm.txt')), 'uploaded after confirming');
     });
   });
 });

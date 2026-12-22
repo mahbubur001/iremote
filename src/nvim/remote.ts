@@ -11,7 +11,7 @@ import { log } from '../util/log';
 import { confirm } from './NvimCredentials';
 import type { NvimServer } from './NvimConfig';
 import { writeReplacing } from '../core/safeWrite';
-import { fetchToTemp, projectFor, setExcluded, summary, tempPathFor, type Context } from './context';
+import { confirmUpload, fetchToTemp, projectFor, setExcluded, summary, tempPathFor, type Context } from './context';
 import type { Rpc } from './rpc';
 
 /** Remote files opened for editing: temp path → what was read, to detect changes on the server before saving. */
@@ -229,6 +229,7 @@ export const registerRemote = (rpc: Rpc, getCtx: () => Context): void => {
   /** Uploads local files or folders into a remote folder, regardless of mappings (Remote Host: Upload Here). */
   rpc.on('remoteUploadHere', async ({ path, serverId, localPaths, remoteDir }: { path: string; serverId: string; localPaths: string[]; remoteDir: string }) => {
     const { server, target: base } = await serverTarget(path, serverId);
+    await confirmUpload(rpc, server, base, localPaths);
     const pairs = localPaths.map((l) => ({ local: l, remote: posix.join(remoteDir, basename(l)) }));
     const target = adHocTarget(base, pairs);
     return summary(server, await getCtx().deployer.upload(target, localPaths, base.options.warnOnNewerRemote !== 'none'));

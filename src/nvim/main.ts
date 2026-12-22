@@ -20,7 +20,7 @@ import { NvimCredentials, confirm } from './NvimCredentials';
 import { Rpc } from './rpc';
 import { registerSsh } from './ssh';
 import { moveToTrash } from './trash';
-import { fetchToTemp, projectFor, remotePathFor, resolveTarget, setExcluded, summary, type Context } from './context';
+import { confirmUpload, fetchToTemp, projectFor, remotePathFor, resolveTarget, setExcluded, summary, type Context } from './context';
 import { registerRemote } from './remote';
 import { registerSync } from './sync';
 import { registerAutoUpload } from './autoUpload';
@@ -202,6 +202,7 @@ rpc.on('upload', async ({ paths, serverId }: { paths: string[]; serverId?: strin
   const c = ready();
   const { server, target } = await resolveTarget(c, paths[0], serverId);
   paths.forEach((p) => remotePathFor(target, p));
+  await confirmUpload(rpc, server, target, paths);
   const checkConflict = target.options.warnOnNewerRemote !== 'none';
   const single = paths.length === 1 && (await fs.stat(paths[0]).then((s) => s.isFile(), () => false));
   const result = single

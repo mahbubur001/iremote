@@ -54,6 +54,7 @@ export const normalizeOptions = (v: unknown, errors: string[]): DeploymentOption
     folderPermissions: isValidPermission(folderPermissions) ? folderPermissions : '',
     excludeNames: Array.isArray(v.excludeNames) ? strList(v.excludeNames) : d.excludeNames,
     confirmRemoteDelete: bool(v.confirmRemoteDelete, d.confirmRemoteDelete),
+    confirmUpload: bool(v.confirmUpload, d.confirmUpload),
     overwriteUpToDate: bool(v.overwriteUpToDate, d.overwriteUpToDate),
     confirmLocalOverwrite: bool(v.confirmLocalOverwrite, d.confirmLocalOverwrite),
     deleteMissingTargets: bool(v.deleteMissingTargets, d.deleteMissingTargets),
@@ -104,6 +105,9 @@ const normConnection = (v: Obj, index: number, errors: string[]): GlobalServer |
     maxConnections: num(v.maxConnections),
     keepAliveSeconds: num(v.keepAliveSeconds),
     allowShellCommands: bool(v.allowShellCommands, false),
+    disableTls13: type === 'ftps' || type === 'ftps-implicit' ? bool(v.disableTls13, false) || undefined : undefined,
+    sudo: type === 'sftp' ? bool(v.sudo, false) || undefined : undefined,
+    sftpServerPath: type === 'sftp' ? optStr(v.sftpServerPath) : undefined,
   };
 };
 

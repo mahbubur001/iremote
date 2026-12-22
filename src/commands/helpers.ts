@@ -92,6 +92,21 @@ export const pickServers = async (
 export const defaultOrPick = async (config: ConfigStore, project: Project, placeHolder: string): Promise<ResolvedServer | undefined> =>
   config.defaultServer(project) ?? pickServer(config, project, placeHolder);
 
+/**
+ * PhpStorm "Confirm uploading files": asks before a manual upload when the option is on. `paths` are local paths
+ * (files or folders) shown relative to the workspace.
+ */
+export const confirmUpload = async (server: ResolvedServer, paths: string[]): Promise<boolean> => {
+  if (!server.project.config.options.confirmUpload || paths.length === 0) return true;
+  const shown = paths.slice(0, 8).map((p) => vscode.workspace.asRelativePath(p));
+  const choice = await vscode.window.showInformationMessage(
+    `${paths.length === 1 ? `"${posix.basename(paths[0].replace(/\\/g, '/'))}"` : `${paths.length} items`} will be uploaded to remote host "${server.name}". Do you want to proceed?`,
+    { modal: true, detail: `${shown.join('\n')}${paths.length > 8 ? `\n… and ${paths.length - 8} more` : ''}` },
+    'Upload',
+  );
+  return choice === 'Upload';
+};
+
 /** Report the outcome of a batch transfer without spamming notifications for routine success. */
 export const reportResult = (verb: string, server: ResolvedServer, result: TransferResult): void => {
   const parts = [`${verb} ${result.transferred} file(s) ${verb === 'Uploaded' ? 'to' : 'from'} ${server.name}`];

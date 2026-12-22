@@ -15,6 +15,18 @@ services:
       interval: 2s
       retries: 30
 
+  # Plain OpenSSH with passwordless sudo, for "Use sudo to run SFTP server" (key login only).
+  sftp-sudo:
+    image: lscr.io/linuxserver/openssh-server
+    environment:
+      USER_NAME: tester
+      SUDO_ACCESS: "true"
+      PUBLIC_KEY_FILE: /keys/id_ed25519.pub
+    ports:
+      - "2223:2222"
+    volumes:
+      - ./fixtures/id_ed25519.pub:/keys/id_ed25519.pub:ro
+
   ftps:
     build: ./proftpd
     ports:

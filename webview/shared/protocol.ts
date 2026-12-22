@@ -33,6 +33,9 @@ export interface UiServer {
   maxConnections?: number;
   keepAliveSeconds?: number;
   allowShellCommands?: boolean;
+  disableTls13?: boolean;
+  sudo?: boolean;
+  sftpServerPath?: string;
   mappings: UiMapping[];
   excludedLocal: string[];
   excludedRemote: string[];
@@ -49,6 +52,7 @@ export interface UiOptions {
   folderPermissions: string;
   excludeNames: string[];
   confirmRemoteDelete: boolean;
+  confirmUpload: boolean;
   overwriteUpToDate: boolean;
   confirmLocalOverwrite: boolean;
   deleteMissingTargets: boolean;

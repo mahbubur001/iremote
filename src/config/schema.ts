@@ -53,6 +53,12 @@ export interface ServerConfig {
   keepAliveSeconds?: number;
   /** Shell commands may be used over SSH for content hashing (sha1sum). */
   allowShellCommands?: boolean;
+  /** FTPS: PhpStorm "Disable TLS 1.3" (negotiate at most TLS 1.2, for servers that mishandle 1.3 session tickets). */
+  disableTls13?: boolean;
+  /** SFTP: PhpStorm "Use sudo to run SFTP server" — the SFTP server runs as `sudo -n <sftp-server>` (passwordless sudo). */
+  sudo?: boolean;
+  /** SFTP with sudo: path of the sftp-server program on the server (detected among the usual places when empty). */
+  sftpServerPath?: string;
   mappings: Mapping[];
   /** Local excluded paths relative to the project root. */
   excludedLocal: string[];
@@ -84,6 +90,8 @@ export interface DeploymentOptions {
   excludeNames: string[];
   /** PhpStorm: "Confirm deleting remote files". */
   confirmRemoteDelete: boolean;
+  /** PhpStorm: "Confirm uploading files" — ask before manual uploads (not automatic upload). */
+  confirmUpload: boolean;
   /** PhpStorm: "Overwrite up-to-date files" — off: Upload / Download skip files unchanged since the last transfer. */
   overwriteUpToDate: boolean;
   /** PhpStorm: "Prompt when overwriting or deleting local items" — ask before a download replaces local changes. */
@@ -140,6 +148,7 @@ export const defaultOptions = (): DeploymentOptions => ({
   folderPermissions: '',
   excludeNames: [...DEFAULT_EXCLUDE_NAMES],
   confirmRemoteDelete: true,
+  confirmUpload: false,
   overwriteUpToDate: false,
   confirmLocalOverwrite: true,
   deleteMissingTargets: false,

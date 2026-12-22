@@ -30,7 +30,17 @@ export interface SftpOptions {
   tryKeyboard: boolean;
   /** Skip the SFTP subsystem: the connection only serves interactive shells (SSH terminal sessions). */
   shellOnly?: boolean;
+  /** Run this command as the SFTP server instead of the "sftp" subsystem (e.g. `sudo -n …/sftp-server`). */
+  sftpCommand?: string;
 }
+
+/** `sudo -n` with the sftp-server program: the configured path, or the first of the usual places that exists. */
+export const sudoSftpCommand = (serverPath?: string): string => {
+  const quote = (s: string) => `'${s.replace(/'/g, `'\\''`)}'`;
+  if (serverPath?.trim()) return `sudo -n ${quote(serverPath.trim())}`;
+  const places = ['/usr/lib/openssh/sftp-server', '/usr/libexec/openssh/sftp-server', '/usr/lib/ssh/sftp-server', '/usr/libexec/sftp-server', '/usr/lib/sftp-server'];
+  return `sudo -n "$(for p in ${places.join(' ')}; do [ -x "$p" ] && echo "$p" && break; done)"`;
+};
 
 /** Reads the algorithm name embedded at the start of an SSH public key blob. */
 export const hostKeyType = (key: Buffer): string => {
@@ -176,11 +186,12 @@ export class SftpClient implements RemoteClient {
     });
 
     if (!opts.shellOnly) {
-      this.sftp = await new Promise<SFTPWrapper>((resolve, reject) =>
-        conn.sftp((err, sftp) =>
-          err ? reject(new RemoteError('Connection', `SFTP subsystem unavailable: ${err.message}`, undefined, err)) : resolve(sftp),
-        ),
-      );
+      try {
+        this.sftp = await this.openSftp(conn);
+      } catch (e) {
+        conn.end();
+        throw e;
+      }
     }
     this.conn = conn;
 
@@ -193,6 +204,41 @@ export class SftpClient implements RemoteClient {
     conn.on('error', (err) => ctx.log?.(`SSH error: ${err.message}`));
     conn.on('close', dropped);
     this.sftp?.on('close', dropped);
+  }
+
+  /**
+   * The SFTP session: normally the "sftp" subsystem. With a server command (sudo), ssh2 has no public API, so the
+   * subsystem request of this one channel is replaced by an exec request of the command; the SFTP protocol then runs
+   * over that command's stdin/stdout like over the subsystem.
+   */
+  private openSftp(conn: Client): Promise<SFTPWrapper> {
+    const command = this.opts.sftpCommand;
+    type Send = (chan: number, what: string, wantReply: boolean) => void;
+    const protocol = (conn as unknown as { _protocol?: { subsystem?: Send; exec?: Send } })._protocol;
+    if (command && (typeof protocol?.subsystem !== 'function' || typeof protocol.exec !== 'function')) {
+      return Promise.reject(new RemoteError('Unsupported', 'Running the SFTP server through sudo is not supported by this SSH library version.'));
+    }
+    const restore = () => {
+      if (protocol && command) delete (protocol as { subsystem?: Send }).subsystem;
+    };
+    if (protocol && command) {
+      const exec = protocol.exec!.bind(protocol);
+      // An own property shadows the prototype method for this one request; deleting it restores the original.
+      protocol.subsystem = (chan: number, _name: string, wantReply: boolean) => {
+        restore();
+        exec(chan, command, wantReply);
+      };
+    }
+    return new Promise<SFTPWrapper>((resolve, reject) =>
+      conn.sftp((err, sftp) => {
+        restore();
+        if (!err) return resolve(sftp);
+        const failed = command
+          ? `The SFTP server command failed (${err.message}). With sudo, the user needs passwordless sudo for sftp-server (sudo -n).`
+          : `SFTP subsystem unavailable: ${err.message}`;
+        reject(new RemoteError('Connection', failed, undefined, err));
+      }),
+    );
   }
 
   async close(): Promise<void> {

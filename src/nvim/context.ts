@@ -5,7 +5,8 @@ import type { TransferQueue } from '../core/TransferQueue';
 import type { StateCache } from '../core/StateCache';
 import type { Deployer, DeploymentTarget, TransferResult } from '../core/Deployer';
 import type { SyncEngine } from '../core/SyncEngine';
-import { errorMessage } from '../protocol/types';
+import { RemoteError, errorMessage } from '../protocol/types';
+import { confirm } from './NvimCredentials';
 import type { NvimConfig, NvimProject, NvimServer } from './NvimConfig';
 import { editExcluded, localExcludeEntry, resolveLocalExclude, type ExcludeKind } from '../config/excludes';
 import type { NvimCredentials } from './NvimCredentials';
@@ -45,6 +46,15 @@ export const summary = (server: NvimServer, r: TransferResult): Summary => ({
   deleted: r.deleted,
   failed: r.failed.map((f) => ({ path: f.path, error: errorMessage(f.error) })),
 });
+
+/** "Confirm uploading files": asks in Neovim before a manual upload; declining cancels it. */
+export const confirmUpload = async (rpc: Rpc, server: NvimServer, target: DeploymentTarget, paths: string[]): Promise<void> => {
+  if (!target.options.confirmUpload || paths.length === 0) return;
+  const what = paths.length === 1 ? `"${paths[0].split(/[\\/]/).pop()}"` : `${paths.length} items`;
+  const shown = paths.slice(0, 8).join('\n') + (paths.length > 8 ? `\n… and ${paths.length - 8} more` : '');
+  const choice = await confirm(rpc, `${what} will be uploaded to remote host "${server.name}". Do you want to proceed?`, shown, ['Upload', 'Cancel']);
+  if (choice !== 'Upload') throw new RemoteError('Cancelled', 'Upload cancelled.');
+};
 
 export const projectFor = async (ctx: Context, path: string): Promise<NvimProject> => {
   const project = await ctx.config.projectFor(path);

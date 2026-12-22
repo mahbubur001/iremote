@@ -1,7 +1,7 @@
 import { utils as sshUtils } from 'ssh2';
 import type { StringEncoding } from 'basic-ftp';
 import { ConnectionPool } from './ConnectionPool';
-import { SftpClient } from '../protocol/SftpClient';
+import { SftpClient, sudoSftpCommand } from '../protocol/SftpClient';
 import { FtpClient } from '../protocol/FtpClient';
 import { WebDavClient } from '../protocol/WebDavClient';
 import { LocalClient } from '../protocol/LocalClient';
@@ -292,6 +292,7 @@ export class ServerManager implements Disposable {
             trustedCertificateFingerprint: server.trustedCertificateFingerprint,
             encoding: server.encoding as StringEncoding | undefined,
             passive: server.passive !== false,
+            disableTls13: !!server.disableTls13,
           },
           ctx,
         );
@@ -395,6 +396,7 @@ export class ServerManager implements Disposable {
         useAgent: !!ctx.agent,
         tryKeyboard: true,
         shellOnly,
+        sftpCommand: server.sudo ? sudoSftpCommand(server.sftpServerPath) : undefined,
       },
       ctx,
     );
