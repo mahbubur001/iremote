@@ -140,6 +140,35 @@ test('an interrupted upload leaves the live file intact and removes the temporar
   assert.deepEqual(readdirSync(remote), ['index.php']);
 });
 
+test('an upload whose folder a parallel upload created after it failed retries instead of failing', async () => {
+  const { project, remote, target, deployer, write, rp } = await setup();
+  write(project, 'new/a.php', 'a');
+  write(project, 'new/b.php', 'b');
+  const [a, inner] = [new LocalClient(), new LocalClient()];
+  await a.connect();
+  await inner.connect();
+  let failed!: () => void;
+  const bFailed = new Promise<void>((r) => (failed = r));
+  let release!: () => void;
+  const gate = new Promise<void>((r) => (release = r));
+  // b's first upload fails for the missing folder, then waits while a creates the folder and uploads.
+  const b = Object.assign(Object.create(inner) as LocalClient, {
+    upload: async (from: string, to: string) => {
+      const error = await inner.upload(from, to).then(() => undefined, (e: unknown) => e);
+      if (!error) return;
+      failed();
+      await gate;
+      throw error;
+    },
+  });
+  const second = deployer.uploadWithClient(b, target, join(project, 'new/b.php'), rp('new/b.php'), { checkConflict: false });
+  await bFailed;
+  await deployer.uploadWithClient(a, target, join(project, 'new/a.php'), rp('new/a.php'), { checkConflict: false });
+  release();
+  assert.equal(await second, true);
+  assert.deepEqual(readdirSync(join(remote, 'new')).sort(), ['a.php', 'b.php']);
+});
+
 test('symlinked targets and servers without atomic rename are written in place', { skip: process.platform === 'win32' && 'symlinks need privileges' }, async () => {
   const { remote, write, rp } = await setup();
   write(remote, 'shared/config.php', 'old');

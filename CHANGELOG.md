@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.4.4
+
+- The sidebar view header reads **Remote Host** instead of "iRemote: Remote Host" (the activity bar container is
+  now titled Remote Host, like PhpStorm's tool window).
+- Fix: uploading a folder to a server where its subfolders don't exist yet could fail for some files with "no such
+  file": when parallel uploads hit the same missing folder, only the one that created it retried.
+
 ## 1.4.3
 
 - Remote Host: **paste files from the Explorer**. ⌘C / Ctrl+C on files or folders in the Explorer, then ⌘V / Ctrl+V

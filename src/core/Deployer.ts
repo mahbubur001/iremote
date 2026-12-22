@@ -77,6 +77,8 @@ export class Deployer {
   private readonly ownWrites = new Map<string, number>();
   /** Folders being written by rsync downloads (until a time; Infinity while running). */
   private readonly ownWriteDirs = new Map<string, number>();
+  /** Remote folders created for failed uploads (server:path → creation, finish time; Infinity while running). */
+  private readonly createdDirs = new Map<string, { done: Promise<void>; finished: number }>();
 
   constructor(
     private readonly queue: TransferQueue,
@@ -127,6 +129,30 @@ export class Deployer {
       await client.mkdirp(m);
       if (mode !== undefined && client.capabilities.chmod) await client.chmod(m, mode).catch((e) => this.hooks.log(`chmod ${m}: ${e}`));
     }
+  }
+
+  /**
+   * An upload started at `attemptStarted` failed, maybe because its folder was missing: creates the folder, or waits
+   * for the parallel upload that is creating it (or created it meanwhile — then it exists, but the attempt still
+   * failed for lack of it). Rethrows `error` when the folder was there all along.
+   */
+  private async createUploadDir(client: RemoteClient, t: DeploymentTarget, dir: string, attemptStarted: number, error: unknown): Promise<void> {
+    const key = `${t.server.id}:${dir}`;
+    const recent = () => {
+      const c = this.createdDirs.get(key);
+      return c && c.finished >= attemptStarted ? c.done : undefined;
+    };
+    const pending = recent();
+    if (pending) return pending;
+    const exists = await client.stat(dir);
+    const created = recent();
+    if (created) return created;
+    if (exists) throw error;
+    const now = Date.now();
+    for (const [k, c] of this.createdDirs) if (c.finished < now - 60_000) this.createdDirs.delete(k);
+    const entry = { done: this.ensureRemoteDir(client, t, dir), finished: Infinity };
+    this.createdDirs.set(key, entry);
+    await entry.done.finally(() => (entry.finished = Date.now()));
   }
 
   /** Decides whether the remote copy changed since we last transferred it (PhpStorm "Warn when uploading over newer file"). */
@@ -227,14 +253,13 @@ export class Deployer {
       const conflict = await this.detectConflict(client, t, localPath, remotePath);
       if (conflict && (await this.hooks.onConflict(conflict)) === 'skip') return false;
     }
+    const started = Date.now();
     try {
       await this.putFile(client, t, localPath, remotePath, opts.progress);
     } catch (e) {
-      // Servers report a missing parent as "no such file" or a generic failure; retry only if the parent is really missing.
+      // Servers report a missing parent as "no such file" or a generic failure; retry only if the parent was missing.
       if (!(e instanceof RemoteError) || (e.code !== 'NotFound' && e.code !== 'Unknown')) throw e;
-      const parent = posix.dirname(remotePath);
-      if (await client.stat(parent)) throw e;
-      await this.ensureRemoteDir(client, t, parent);
+      await this.createUploadDir(client, t, posix.dirname(remotePath), started, e);
       await this.putFile(client, t, localPath, remotePath, opts.progress);
     }
     const local = await fs.stat(localPath);
