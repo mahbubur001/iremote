@@ -10,6 +10,63 @@ import { errorMessage, isRemoteError } from '../protocol/types';
 import { SyncPanel } from '../webviews/SyncPanel';
 import { SettingsPanel } from '../webviews/SettingsPanel';
 
+type QuickListItem = vscode.QuickPickItem & { command?: string; key?: string };
+
+/**
+ * PhpStorm's "Deployment" quick list: the deployment actions for the active file in one popup. Items are numbered;
+ * typing a number runs that item.
+ */
+const showDeploymentQuickList = async (config: Services['config']): Promise<void> => {
+  const uri = vscode.window.activeTextEditor?.document.uri;
+  const project = uri?.scheme === 'file' ? config.projectFor(uri) : undefined;
+  const hasDefault = !!project && !!config.defaultServer(project);
+  const remote = uri?.scheme === 'iremote';
+  const sep = (label: string): QuickListItem => ({ label, kind: vscode.QuickPickItemKind.Separator });
+  const entries: (QuickListItem | false)[] = [
+    remote && sep('Remote file'),
+    remote && { label: 'Upload Current Remote File', command: 'iremote.uploadCurrentRemoteFile', iconPath: new vscode.ThemeIcon('cloud-upload') },
+    remote && { label: 'Refresh Current Remote File', command: 'iremote.refreshCurrentRemoteFile', iconPath: new vscode.ThemeIcon('refresh') },
+    remote && { label: 'Compare with Last Uploaded Version', command: 'iremote.compareWithLastUploaded', iconPath: new vscode.ThemeIcon('diff') },
+    !!project && sep('Deployment'),
+    hasDefault && { label: 'Upload to Default Server', description: config.defaultServer(project!)?.name, command: 'iremote.uploadToDefault', iconPath: new vscode.ThemeIcon('cloud-upload') },
+    !!project && { label: 'Upload To…', command: 'iremote.uploadTo', iconPath: new vscode.ThemeIcon('cloud-upload') },
+    { label: 'Upload All Open Files', description: hasDefault ? 'to the default server' : undefined, command: hasDefault ? 'iremote.uploadAllOpenFiles' : 'iremote.uploadAllOpenFilesTo', iconPath: new vscode.ThemeIcon('files') },
+    hasDefault && { label: 'Download from Default Server', command: 'iremote.downloadFromDefault', iconPath: new vscode.ThemeIcon('cloud-download') },
+    !!project && { label: 'Download From…', command: 'iremote.downloadFrom', iconPath: new vscode.ThemeIcon('cloud-download') },
+    !!project && { label: 'Compare with Deployed Version', command: hasDefault ? 'iremote.compareWithDeployed' : 'iremote.compareWithDeployedOn', iconPath: new vscode.ThemeIcon('diff') },
+    !!project && { label: 'Sync with Deployed To…', command: 'iremote.syncWithDeployed', iconPath: new vscode.ThemeIcon('sync') },
+    hasDefault && { label: 'Open in Browser', command: 'iremote.openInBrowser', iconPath: new vscode.ThemeIcon('globe') },
+    sep('Remote Host'),
+    (remote || !!project) && { label: 'Select in Remote Host', command: 'iremote.remote.selectOpened', iconPath: new vscode.ThemeIcon('target') },
+    { label: 'Browse Remote Host', command: 'iremote.browseRemoteHost', iconPath: new vscode.ThemeIcon('remote-explorer') },
+    sep('Settings'),
+    { label: 'Automatic Upload…', command: 'iremote.toggleAutoUpload', iconPath: new vscode.ThemeIcon('cloud') },
+    { label: 'Deployment Settings…', command: 'iremote.openSettings', iconPath: new vscode.ThemeIcon('settings-gear') },
+  ];
+  const items = entries.filter((e): e is QuickListItem => !!e).filter((e, i, all) => e.kind !== vscode.QuickPickItemKind.Separator || all[i + 1]?.kind !== vscode.QuickPickItemKind.Separator);
+  let n = 0;
+  for (const it of items) {
+    if (it.kind === vscode.QuickPickItemKind.Separator || n >= 10) continue;
+    it.key = String(++n % 10);
+    it.label = `${it.key}  ${it.label}`;
+  }
+  const qp = vscode.window.createQuickPick<QuickListItem>();
+  qp.title = 'Deployment';
+  qp.placeholder = 'Type a number or filter';
+  qp.items = items;
+  const run = (it?: QuickListItem) => {
+    qp.hide();
+    if (it?.command) void vscode.commands.executeCommand(it.command);
+  };
+  qp.onDidChangeValue((v) => {
+    const hit = /^\d$/.test(v) && items.find((it) => it.key === v);
+    if (hit) run(hit);
+  });
+  qp.onDidAccept(() => run(qp.selectedItems[0]));
+  qp.onDidHide(() => qp.dispose());
+  qp.show();
+};
+
 const noTargets = () => void vscode.window.showInformationMessage('Select a file or folder inside a workspace folder first.');
 
 export const registerDeploymentCommands = (s: Services): vscode.Disposable[] => {
@@ -59,6 +116,21 @@ export const registerDeploymentCommands = (s: Services): vscode.Disposable[] => 
       );
       reportResult('Uploaded', server, result);
     }
+  };
+
+  /** PhpStorm "Upload All Open Files": every open editor tab with a local file; unsaved ones are saved first. */
+  const uploadOpenFiles = async (useDefault: boolean) => {
+    const uris = new Map<string, vscode.Uri>();
+    for (const group of vscode.window.tabGroups.all) {
+      for (const tab of group.tabs) {
+        const uri = tab.input instanceof vscode.TabInputText ? tab.input.uri : undefined;
+        if (uri?.scheme === 'file' && config.projectFor(uri)) uris.set(uri.toString(), uri);
+      }
+    }
+    if (uris.size === 0) return void vscode.window.showInformationMessage('No open files belong to a project with deployment servers.');
+    const dirty = vscode.workspace.textDocuments.filter((d) => d.isDirty && uris.has(d.uri.toString()));
+    await Promise.all(dirty.map((d) => d.save()));
+    await upload(useDefault, undefined, [...uris.values()]);
   };
 
   const download = async (useDefault: boolean, uri?: vscode.Uri, uris?: vscode.Uri[]) => {
@@ -127,6 +199,9 @@ export const registerDeploymentCommands = (s: Services): vscode.Disposable[] => 
   return [
     vscode.commands.registerCommand('iremote.uploadToDefault', guarded('Upload', (u?: vscode.Uri, us?: vscode.Uri[]) => upload(true, u, us))),
     vscode.commands.registerCommand('iremote.uploadTo', guarded('Upload', (u?: vscode.Uri, us?: vscode.Uri[]) => upload(false, u, us))),
+    vscode.commands.registerCommand('iremote.uploadAllOpenFiles', guarded('Upload', () => uploadOpenFiles(true))),
+    vscode.commands.registerCommand('iremote.uploadAllOpenFilesTo', guarded('Upload', () => uploadOpenFiles(false))),
+    vscode.commands.registerCommand('iremote.deploymentQuickList', guarded('Deployment', () => showDeploymentQuickList(config))),
     vscode.commands.registerCommand('iremote.uploadToServers', guarded('Upload', (u?: vscode.Uri, us?: vscode.Uri[]) => uploadToMany(u, us))),
     vscode.commands.registerCommand('iremote.downloadFromDefault', guarded('Download', (u?: vscode.Uri, us?: vscode.Uri[]) => download(true, u, us))),
     vscode.commands.registerCommand('iremote.downloadFrom', guarded('Download', (u?: vscode.Uri, us?: vscode.Uri[]) => download(false, u, us))),

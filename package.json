@@ -78,6 +78,11 @@
         "icon": "$(gear)"
       },
       {
+        "command": "iremote.deploymentQuickList",
+        "title": "Deployment…",
+        "category": "iRemote"
+      },
+      {
         "command": "iremote.uploadToDefault",
         "title": "Upload to Default Server",
         "category": "iRemote",
@@ -86,6 +91,17 @@
       {
         "command": "iremote.uploadTo",
         "title": "Upload to…",
+        "category": "iRemote"
+      },
+      {
+        "command": "iremote.uploadAllOpenFiles",
+        "title": "Upload All Open Files to Default Server",
+        "category": "iRemote",
+        "icon": "$(cloud-upload)"
+      },
+      {
+        "command": "iremote.uploadAllOpenFilesTo",
+        "title": "Upload All Open Files To…",
         "category": "iRemote"
       },
       {
@@ -670,6 +686,14 @@
         {
           "command": "iremote.revertToLastUploaded",
           "when": "resourceScheme == iremote"
+        },
+        {
+          "command": "iremote.uploadAllOpenFiles",
+          "when": "iremote.hasDefaultServer"
+        },
+        {
+          "command": "iremote.uploadAllOpenFilesTo",
+          "when": "iremote.hasServers"
         }
       ],
       "explorer/context": [
@@ -765,6 +789,15 @@
         {
           "command": "iremote.uploadToServers",
           "group": "1_transfer@2.5"
+        },
+        {
+          "command": "iremote.uploadAllOpenFiles",
+          "group": "1_transfer@2.6",
+          "when": "iremote.hasDefaultServer"
+        },
+        {
+          "command": "iremote.uploadAllOpenFilesTo",
+          "group": "1_transfer@2.7"
         }
       ],
       "view/title": [
@@ -1091,6 +1124,12 @@
         "command": "iremote.uploadCurrentRemoteFile",
         "key": "shift+alt+q",
         "when": "resourceScheme == iremote && !terminalFocus"
+      },
+      {
+        "command": "iremote.deploymentQuickList",
+        "key": "ctrl+alt+shift+d",
+        "mac": "cmd+alt+shift+d",
+        "when": "iremote.hasServers"
       }
     ]
   },

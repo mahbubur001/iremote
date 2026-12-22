@@ -103,6 +103,8 @@ describe('webviews in VS Code', { timeout: 240_000 }, () => {
     write(join(serverRoot, 'site', 'about.php'), '<?php // about');
     mkdirSync(join(serverRoot, 'site', 'assets'), { recursive: true });
     if (process.platform !== 'win32') symlinkSync('assets', join(serverRoot, 'site', 'current'));
+    write(join(workspace, 'hello.php'), '<?php echo 1;');
+    write(join(workspace, 'notes.txt'), 'notes');
     write(join(workspace, '.vscode', 'iremote.json'), JSON.stringify({
       version: 1,
       defaultServer: 'local',
@@ -289,6 +291,31 @@ describe('webviews in VS Code', { timeout: 240_000 }, () => {
       assert.match(String(await dialog.locator('.symbolic').textContent()), /rw-rw-r--/);
       await dialog.locator('.actions .button.primary').click();
       await eventually(() => (statSync(join(serverRoot, 'site', 'index.php')).mode & 0o777) === 0o664, 'mode 664 on disk');
+    });
+  });
+
+  describe('Deployment actions', () => {
+    const openFile = async (name: string) => {
+      await win.keyboard.press(`${mod}+P`);
+      await win.keyboard.type(name);
+      await win.locator('.quick-input-list .monaco-list-row', { hasText: name }).first().waitFor();
+      await win.keyboard.press('Enter');
+      await win.locator('.tab.active', { hasText: name }).waitFor();
+    };
+
+    it('the Deployment quick list runs a numbered item: Upload All Open Files', async () => {
+      await openFile('hello.php');
+      await openFile('notes.txt');
+      await typeInEditor(' unsaved');
+      await win.keyboard.press(isMac ? 'Meta+Alt+Shift+D' : 'Control+Alt+Shift+D');
+      const list = win.locator('.quick-input-widget');
+      await list.locator('.monaco-list-row', { hasText: 'Upload All Open Files' }).waitFor();
+      await shot('quick-list');
+      const label = String(await list.locator('.monaco-list-row', { hasText: 'Upload All Open Files' }).textContent());
+      await win.keyboard.type(label.trim()[0]);
+      const remote = (name: string) => join(serverRoot, 'site', name);
+      await eventually(() => existsSync(remote('hello.php')) && existsSync(remote('notes.txt')), 'both open files are uploaded');
+      assert.equal(readFileSync(remote('notes.txt'), 'utf8'), 'notes unsaved', 'the unsaved editor was saved first');
     });
   });
 
