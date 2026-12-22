@@ -22,7 +22,7 @@ npm run watch      # rebuild on change; press F5 to launch the Extension Develop
 | `npm run test:integration` | `test/integration` — every protocol against the Docker servers, plus Deployer/Sync |
 | `npm run test:e2e` | `test/e2e` — mocha inside a downloaded VS Code against the SFTP server (also runs `test/e2e-local`) |
 | `npm run test:e2e:local` | `test/e2e-local` — VS Code against a local-folder server, no Docker: Remote Host view options, Change Permissions dialog. The extension returns a test API from `activate` only in `ExtensionMode.Test` |
-| `npm run test:ui` | `test/ui` — Playwright drives a real VS Code (`playwright-core` + the `@vscode/test-electron` download) against a local-folder server: clicks, keys and drags in the Remote Host, settings and permissions webviews, which extension tests cannot reach. No Docker |
+| `npm run test:ui` | `test/ui` — Playwright drives a real VS Code (`playwright-core` + the `@vscode/test-electron` download) against a local-folder server: clicks, keys and drags in the Remote Host, settings and permissions webviews, which extension tests cannot reach; also Source Control (a git workspace), the merge editor and server groups. `UI_SHOTS=<dir>` saves screenshots of the new UI. No Docker |
 
 Tests are bundled into `out-test/` by `scripts/build-tests.mjs` and run with Node's built-in test runner (unit and
 integration) or `@vscode/test-cli` (e2e, configured in `.vscode-test.mjs`). To run one file or one test:

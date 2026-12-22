@@ -1,4 +1,4 @@
-# iRemote — Deployment & Remote Host for VS Code
+# Deployment & Remote Host for VS Code (iRemote)
 
 PhpStorm-style deployment for VS Code. Configure SFTP, FTP, FTPS, WebDAV or local/mounted servers with path mappings,
 upload on save, browse and edit files directly on the server, compare, and synchronize — with the same concepts and
@@ -15,11 +15,14 @@ dialogs as PhpStorm's **Deployment** settings and **Remote Host** tool window.
 | PhpStorm | iRemote |
 |---|---|
 | Deployment settings (Connection / Mappings / Excluded Paths) | **Deployment Settings…** dialog with the same tabs, opened as a popup over the window (`iremote.settings.openIn`) |
-| Server types SFTP, FTP, FTPS, WebDAV, Local or mounted folder | ✓ (FTPS explicit and implicit) |
+| Server types SFTP, FTP, FTPS, WebDAV, Local or mounted folder | ✓ (FTPS explicit and implicit; *Disable TLS 1.3*) |
+| Use sudo to run SFTP server | ✓ `sudo -n sftp-server` (passwordless sudo) |
 | Default server, "Visible only for this project" | ✓ (unchecked = shared across projects, mappings stay per project) |
 | Upload changed files automatically: Always / On explicit save / Never | ✓ |
 | Skip external changes, delete remote files when local are deleted | ✓ |
-| Warn when uploading over newer file (timestamp & size / content) | ✓ with **Overwrite / Compare / Skip** |
+| Warn when uploading over newer file (timestamp & size / content) | ✓ with **Merge and Upload / Overwrite / Compare / Skip** |
+| Merge and upload (three-way, base revision per file) | ✓ VS Code's merge editor with your file, the server's copy and the base (option *Keep base copies for merging*); **Save and Upload** uploads the result |
+| Confirm uploading files | ✓ |
 | Override file / folder permissions, preserve timestamps, create empty dirs | ✓ |
 | Overwrite up-to-date files | ✓ off: Upload / Download skip files unchanged on both sides since the last transfer |
 | Delete target items when source ones do not exist; prompt when overwriting or deleting local items | ✓ (local items go to the trash) |
@@ -27,11 +30,15 @@ dialogs as PhpStorm's **Deployment** settings and **Remote Host** tool window.
 | Deployment › Exclude Path / Include Path | ✓ Explorer / editor menus (default server) and Remote Host |
 | Upload to… / Download from… / Compare with Deployed Version (on…) | ✓ (Explorer, editor and tab context menus → **Deployment**); **Upload to…** is Ctrl+Alt+Shift+X (⌥⇧⌘X), as in PhpStorm |
 | Use Rsync for upload / download | ✓ folder transfers to SFTP servers with key / agent / `~/.ssh/config` login |
-| Upload to a group of servers | ✓ **Upload to Several Servers…** (multi-select, remembered per project) |
+| Server groups | ✓ a group can be the default server: uploads (manual, automatic, after commit, tasks) go to every member; also **Upload to Several Servers…** (multi-select) |
+| Upload All Open Files (to default server / To…) | ✓ also in the editor tab menu |
+| Deployment quick list | ✓ **Deployment…** (⌘⌥⇧D / Ctrl+Alt+Shift+D): numbered actions for the active file, type a number to run one |
+| Deployment in the commit dialog / Changes view | ✓ **Deployment** submenu on Source Control changes and groups; option to upload committed files (Never / Ask / Always) |
+| Upload files before run | ✓ `iremote` tasks (*Upload project* / *Upload changed files (git)*) for `preLaunchTask` |
 | Open in Browser (web path) | ✓ **Open in Browser**, and **Open in Browser** / **Copy Web URL** in Remote Host |
 | Sync with Deployed to… | ✓ folder-grouped comparison with filter chips, per-file action menu and bulk actions (→ ← S Del); files deleted on one side are shown as deleted and the delete is proposed; **Sync with Local…** from a Remote Host folder |
-| Remote Host tool window | ✓ PhpStorm / IntelliJ layout: server switcher, path bar, Size / Modified / Permissions columns, mapped / unmapped / excluded rows, speed search (just type), IntelliJ-ordered context menu, inline rename and New ▸ File / Directory, **Select Opened File**; browse, edit, create, rename (F2 / ⇧F6), delete, chmod, copy / cut / paste / duplicate (⌘C ⌘X ⌘V; between servers too), drag & drop inside the view (asks before replacing); from the Explorer: ⌘C → ⌘V, or drag with **Shift** held (dragging rows out of the view is not supported: VS Code does not pass drag data out of webviews — double-click to open, **Download from Here** to download); **Add Server as Workspace Folder** |
-| Edit remote file | ✓ native editor via the `iremote://` file system; saving writes to the server |
+| Remote Host tool window | ✓ PhpStorm / IntelliJ layout: server switcher, path bar, Size / Modified / Permissions columns, mapped / unmapped / excluded rows, speed search (just type), IntelliJ-ordered context menu, inline rename and New ▸ File / Directory, **Select Opened File**, **Highlight Symlinks** (italic, with the link target) and **Highlight Mappings** (mapping roots tinted, with their local folder), **Copy Paths** (absolute, from server root, file name, local, web URL); browse, edit, create, rename (F2 / ⇧F6), delete, chmod, copy / cut / paste / duplicate (⌘C ⌘X ⌘V; between servers too), drag & drop inside the view (asks before replacing); from the Explorer: ⌘C → ⌘V, or drag with **Shift** held (dragging rows out of the view is not supported: VS Code does not pass drag data out of webviews — double-click to open, **Download from Here** to download); **Add Server as Workspace Folder** |
+| Edit remote file | ✓ native editor via the `iremote://` file system; saving writes to the server; **Upload / Refresh Current Remote File** (⇧⌥Q uploads) and **Compare with / Revert to Last Uploaded Version** in the editor title |
 | Notify about remote changes | ✓ open remote files are re-checked when VS Code regains focus; open local files changed on the default server get a Compare / Download notice |
 | File Transfer tool window | ✓ panel with overall progress and speed, All / Active / Failed / Done filters, per-operation direction, progress, duration and errors; **Cancel Pending Transfers** (per server too), **Clear Finished**, **Disconnect All Servers**, **Forget Saved Credentials…** |
 | Tools \| Start SSH Session… | ✓ **Start SSH Session…** lists your iRemote SFTP servers (project and global) and `~/.ssh/config` hosts; also **SSH Session…** in the terminal's new-terminal dropdown and **Open SSH Session Here** in Remote Host |
@@ -122,7 +129,7 @@ npm run watch            # rebuild on change (F5 launches the Extension Developm
 npm test                 # typecheck + unit tests
 npm run lint
 
-npm run test:servers:up  # Docker: SFTP, FTP/FTPS (ProFTPD), FTP (vsftpd), WebDAV
+npm run test:servers:up  # Docker: SFTP, SFTP with sudo (OpenSSH), FTP/FTPS (ProFTPD), FTP (vsftpd), WebDAV
 npm run test:integration # protocol contract + deployer/sync tests against the containers
 npm run test:e2e         # end-to-end inside VS Code (needs the containers)
 npm run test:e2e:local   # end-to-end inside VS Code against a local-folder server (no Docker)
@@ -165,3 +172,7 @@ lua/, plugin/ Neovim plugin (Lua) that drives dist/nvim/iremote.js
 
 - Desktop VS Code only (raw TCP sockets are not available in vscode.dev).
 - WebDAV cannot set permissions or modification times.
+- FTPS: the data channel is always encrypted and reuses the control connection's TLS session (PhpStorm's
+  *Data channel protection: Clear* and turning off *Reuse SSL session* are not available).
+- The commit button's dropdown in Source Control cannot be extended by extensions: upload after commit is an option
+  (Never / Ask / Always) instead of a *Commit and Upload* entry.

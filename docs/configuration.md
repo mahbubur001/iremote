@@ -21,9 +21,10 @@ Passwords and key passphrases are never stored here. They are kept in the OS key
 | Key | Description |
 |---|---|
 | `version` | Always `1`. |
-| `defaultServer` | Id of the default server — the target of automatic upload and the *…Default Server* commands. |
+| `defaultServer` | Id of the default server — the target of automatic upload and the *…Default Server* commands — or of a server group. |
 | `options` | Project-wide deployment options (below). |
 | `servers` | Servers *visible only for this project*. |
+| `groups` | Server groups (below). |
 | `globalServerData` | Mappings and excluded paths for **shared** servers, keyed by server id. |
 
 ### Project vs. shared servers
@@ -38,15 +39,18 @@ for the team); turning it off moves it back. Neovim's settings buffer (`a`) crea
 | Option | Default | PhpStorm equivalent |
 |---|---|---|
 | `autoUpload` | `never` | Upload changed files automatically to the default server: `always`, `onExplicitSave`, `never` |
+| `uploadAfterCommit` | `never` | Upload the files of each git commit made in VS Code to the default server: `never`, `ask` (a notification after each commit), `defaultServer` (always). Deleted files are left alone |
 | `skipExternalChanges` | `true` | Skip external changes (git checkout, build tools) |
 | `deleteRemoteOnLocalDelete` | `false` | Delete remote files when local are deleted (excluded remote paths inside a deleted folder are kept) |
 | `createEmptyDirectories` | `false` | Create empty directories |
 | `preserveTimestamps` | `true` | Preserve files timestamps |
-| `warnOnNewerRemote` | `timestampAndSize` | Warn when uploading over newer file: `none`, `timestampAndSize`, `content` |
+| `warnOnNewerRemote` | `timestampAndSize` | Warn when uploading over newer file: `none`, `timestampAndSize`, `content`. The warning offers **Merge and Upload…**, Overwrite, Compare and Skip |
+| `keepMergeBase` | `false` | Keep base copies for merging: the content of each transferred file (up to 2 MB) is kept in the extension's storage, so **Merge and Upload** is a three-way merge. Without a base the server's differences show as changes to take or leave. Turning it off deletes the copies |
 | `filePermissions` | `""` | Override default permissions on files (octal, e.g. `"644"`; empty = server default) |
 | `folderPermissions` | `""` | Override default permissions on folders |
 | `excludeNames` | `.svn .cvs .idea .DS_Store .git .hg .vscode node_modules` | Exclude items by name (globs matched against every path segment) |
 | `confirmRemoteDelete` | `true` | Confirm deleting remote files |
+| `confirmUpload` | `false` | Confirm uploading files: manual uploads (not automatic upload) ask first |
 | `overwriteUpToDate` | `false` | Overwrite up-to-date files. Off: Upload / Download skip files that are unchanged on both sides since iRemote last transferred them |
 | `confirmLocalOverwrite` | `true` | Prompt when overwriting or deleting local items: a download asks (Overwrite / Compare / Skip) before replacing a local file changed since the last transfer, and before deleting local files |
 | `deleteMissingTargets` | `false` | Delete target items when source ones do not exist: folder Upload deletes server files missing locally, folder Download moves local files missing on the server to the trash (excluded paths are kept) |
@@ -82,6 +86,9 @@ for the team); turning it off moves it back. Neovim's settings buffer (`a`) crea
 | `maxConnections` | all | Connection pool size. Default: SFTP 2, others 4. |
 | `keepAliveSeconds` | SFTP | SSH keep-alive interval, `0` disables. Default 30. |
 | `allowShellCommands` | SFTP | Allow `sha1sum` over SSH for fast content comparison during sync. Default `false`. |
+| `sudo` | SFTP | Use sudo to run the SFTP server: the session runs `sudo -n <sftp-server>` over SSH, for files owned by root or the web server user. The login user needs passwordless sudo for that program. |
+| `sftpServerPath` | SFTP | With `sudo`: path of `sftp-server` on the server. Empty: the first of `/usr/lib/openssh/sftp-server`, `/usr/libexec/openssh/sftp-server`, `/usr/lib/ssh/sftp-server`, `/usr/libexec/sftp-server`, `/usr/lib/sftp-server` that exists. |
+| `disableTls13` | FTPS | Negotiate at most TLS 1.2, for servers that fail transfers over TLS 1.3. |
 | `mappings` | all | Array of `{ local, remote, web }` (below). |
 | `excludedLocal` | all | Local paths (relative to the project root) never deployed. |
 | `excludedRemote` | all | Remote paths never touched. |
@@ -97,6 +104,36 @@ for the team); turning it off moves it back. Neovim's settings buffer (`a`) crea
 When several mappings match a file, the longest local path wins. Example: with `rootPath` `/var/www` and mappings
 `{ "local": "", "remote": "/html" }` and `{ "local": "public/assets", "remote": "/cdn" }`, `public/assets/app.js`
 deploys to `/var/www/cdn/app.js` and `public/index.php` to `/var/www/html/public/index.php`.
+
+## Server groups
+
+A group deploys to several servers at once (e.g. the nodes behind a load balancer):
+
+```json
+"groups": [{ "id": "prod", "name": "Production", "servers": ["web1", "web2"] }],
+"defaultServer": "prod"
+```
+
+Uploads to a group go to every member in parallel: *Upload to Default Server* when the group is the default,
+**Upload To…** (groups are listed after the servers), automatic upload, upload after commit and `iremote` tasks. The
+Remote Host, Download, Compare and Sync work with one server; with a default group they use its first member. Create
+groups in the settings dialog (**Server groups ▸ +**), check their servers and star one as the default. Neovim uses a
+default group's first server.
+
+## Tasks
+
+iRemote contributes `iremote` tasks (**Terminal ▸ Run Task… ▸ iremote**), the equivalent of PhpStorm's *Upload files
+before run* step: *Upload project to <server or group>* (the local folders of its mappings) and *Upload changed files
+(git) to <server or group>* (modified and untracked files). Use one before debugging:
+
+```jsonc
+// .vscode/launch.json
+{ "name": "Listen for Xdebug", "type": "php", "request": "launch", "preLaunchTask": "iremote: Upload changed files (git) to Production" }
+```
+
+Or define your own in `tasks.json`: `{ "type": "iremote", "action": "upload", "server": "web1", "paths": ["src"] }`
+(`action`: `upload` or `uploadChanged`; `server`: a server or group id, default the project's default; `paths`:
+relative to the workspace folder). A task fails (exit code 1) when a file fails to upload.
 
 ## Version control
 

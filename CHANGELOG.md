@@ -1,5 +1,32 @@
 # Changelog
 
+## 1.7.0
+
+The extension is now listed as **Deployment & Remote Host** (still iRemote, id `itemcoder.iremote`). This release adds
+the remaining PhpStorm Deployment features:
+
+- **Server groups**: a group deploys to several servers at once and can be the default server — Upload to Default
+  Server, Upload To…, automatic upload, upload after commit and tasks reach every member. Manage them in the settings
+  dialog (Server groups ▸ +); the Remote Host server switcher lists servers under their group.
+- **Merge and Upload**: when the server has a newer copy, the warning offers a three-way merge in VS Code's merge
+  editor (your file, the server's copy, and the version both had — *Keep base copies for merging*). **Save and
+  Upload** uploads the result; Skip restores your file.
+- Remote editors (*Edit Remote File*): **Upload Current Remote File** (⇧⌥Q), **Refresh Current Remote File**,
+  **Compare with / Revert to Last Uploaded Version**, and a *Not uploaded* status bar item while there are unsaved
+  changes.
+- Remote Host: **Highlight Symlinks** (italic, with the link target) and **Highlight Mappings** (tinted mapping roots
+  with their local folder) in the … menu; **Copy Paths** ▸ Absolute Path, Path from Server Root, File Name, Local
+  Path, Web URL. Submenus open where they don't cover their item in a narrow view; hints shrink instead of hiding.
+- **Upload All Open Files** (to the default server / To…) and the numbered **Deployment…** quick list (⌘⌥⇧D /
+  Ctrl+Alt+Shift+D).
+- Source Control: a **Deployment** submenu on changed files and groups (Upload, Compare, Sync), and the option
+  **Upload committed files to the default server** (Never / Ask / Always).
+- `iremote` **tasks**: *Upload project* / *Upload changed files (git)* to a server or group, for `preLaunchTask`
+  (PhpStorm's *Upload files before run*).
+- **Use sudo to run SFTP server** (`sudo -n sftp-server`), **Disable TLS 1.3** for FTPS, **Confirm uploading files**.
+- Fixed: uploading an empty file over FTPS with TLS 1.2 failed (the server reported a TLS decode error).
+- Neovim: the new options are in the settings buffer; a default server group uses its first server.
+
 ## 1.6.1
 
 - Remote Host: the details card on hover is off by default. Turn it on with **Show Details on Hover** in the view's
