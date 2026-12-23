@@ -102,7 +102,8 @@ describe('Remote Host (local server)', () => {
 
     /**
      * Selects a path in the Explorer and focuses it, as a click there would. A file created just before may not be in
-     * the Explorer yet (its file watcher is asynchronous): retry until "Copy Path" reports that path as selected.
+     * the Explorer yet (its file watcher is asynchronous), and right after a cold start the Explorer may not take a
+     * selection for a while: retry until "Copy Path" reports that path as selected.
      */
     const selectInExplorer = async (path: string) => {
       await eventually(async () => {
@@ -110,7 +111,7 @@ describe('Remote Host (local server)', () => {
         await vscode.commands.executeCommand('workbench.files.action.focusFilesExplorer');
         await vscode.commands.executeCommand('copyFilePath');
         return vscode.env.clipboard.readText();
-      }, (text) => (process.platform === 'win32' ? text.toLowerCase() === path.toLowerCase() : text === path));
+      }, (text) => (process.platform === 'win32' ? text.toLowerCase() === path.toLowerCase() : text === path), 30_000);
     };
 
     it('⌘C on an Explorer folder, ⌘V on the server uploads it with its contents', async () => {
