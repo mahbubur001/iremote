@@ -218,6 +218,9 @@ describe('webviews in VS Code', { timeout: 240_000 }, () => {
       assert.equal(Buffer.from(String(await src('index.php')).split(',')[1], 'base64').toString().includes('#8892bf'), true, 'the php icon');
       assert.equal(Buffer.from(String(await src('robots.txt')).split(',')[1], 'base64').toString().includes('#999999'), true, 'the default file icon');
       assert.equal(Buffer.from(String(await src('assets')).split(',')[1], 'base64').toString().includes('#3d8fe8'), true, 'the folder-name icon');
+      // Arrows: VS Code's codicon without a product icon theme; rows show the hand cursor.
+      assert.equal(await row('assets').locator('.twist .codicon-chevron-down').count(), 1, 'the codicon arrow');
+      assert.equal(await row('index.php').evaluate((el) => getComputedStyle(el).cursor), 'pointer');
       await shot('theme-icons');
     });
 
@@ -475,8 +478,11 @@ describe('webviews in VS Code', { timeout: 240_000 }, () => {
       writeFileSync(join(workspace, 'notes.txt'), 'notes committed');
       await win.locator('.scm-view .monaco-list-row', { hasText: 'notes.txt' }).first().waitFor({ timeout: 30_000 });
       await eventually(async () => (await win.locator('.monaco-menu').filter({ visible: true }).count()) === 0, 'the context menu is closed');
-      await win.locator('.scm-editor .monaco-editor').first().click();
+      const input = win.locator('.scm-editor .monaco-editor').first();
+      await input.click();
       await win.keyboard.type('ui commit');
+      // ⌘Enter commits only from the message box: make sure the message landed there first.
+      await eventually(async () => (await input.locator('.view-lines').textContent())?.replace(/\u00a0/g, ' ').includes('ui commit'), 'the commit message is typed');
       await win.keyboard.press(`${mod}+Enter`);
       const log = () => execFileSync('git', ['log', '--oneline', '-3', '--name-only'], { cwd: workspace }).toString();
       await eventually(() => remote('notes.txt') === 'notes committed', `the committed file is uploaded (${remote('notes.txt')}; ${log()})`, 30_000);
@@ -627,6 +633,23 @@ describe('webviews in VS Code', { timeout: 240_000 }, () => {
       writeFileSync(file, JSON.stringify({ version: 1, options: cfg.options, servers: [], globalServerData: {} }));
       await eventually(async () => (await win.locator('.statusbar-item', { hasText: 'Docroot' }).count()) === 0, 'the default server item is gone');
       assert.equal(await win.locator('.statusbar-item', { hasText: 'No default server' }).count(), 0, 'no "No default server" either');
+    });
+
+    it('without a default server the Remote Host starts empty; picking one browses it; Use as default sets it', async () => {
+      const rh = await openRemoteHost();
+      const empty = rh.locator('.empty.pick');
+      await empty.waitFor();
+      assert.match(String(await empty.textContent()), /No server selected for project/);
+      await shot('remote-host-empty');
+      await empty.locator('.srv-pick', { hasText: 'Docroot' }).click();
+      const hint = rh.locator('.hintbar');
+      await hint.waitFor();
+      await rh.locator('.row', { hasText: 'hello.php' }).first().waitFor();
+      await hint.locator('.link', { hasText: 'Use as default' }).click();
+      const file = join(workspace, '.vscode', 'iremote.json');
+      const docroot = (JSON.parse(readFileSync(join(userData, 'User', 'globalStorage', 'itemcoder.iremote', 'servers.json'), 'utf8')).servers as { id: string; type: string }[]).find((x) => x.type === 'inplace')!;
+      await eventually(() => JSON.parse(readFileSync(file, 'utf8')).defaultServer === docroot.id, 'Docroot is the default server');
+      await hint.waitFor({ state: 'detached' });
     });
   });
 });

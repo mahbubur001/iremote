@@ -112,6 +112,16 @@ const addIcons = (icons?: Record<string, RhIcon>) => {
     }
   }
 };
+/** The tree arrow: the product icon theme's (font glyph) or VS Code's codicon — a down chevron, turned when closed. */
+const twistie = (): string => {
+  const t = st?.twistie;
+  if (t?.char && t.font) {
+    addIcons({ __twistie: t });
+    return `<span class="tw-glyph tf" data-font="${esc(t.font.id)}">${esc(t.char)}</span>`;
+  }
+  return '<span class="tw-glyph codicon codicon-chevron-down"></span>';
+};
+
 /** A theme icon, or undefined to use the built-in one. Glyph styles are applied after rendering (CSSOM). */
 const themedIcon = (id?: string): string | undefined => {
   const def = id ? themeIcons.get(id) : undefined;
@@ -257,7 +267,7 @@ const rowHtml = (r: RhRow, depth: number): string => {
     : '';
   const html = `<div class="${classes}" id="r${index}" role="treeitem" aria-level="${depth}" aria-selected="${sel.includes(r.path)}" ${r.isDir ? `aria-expanded="${isOpen}"` : ''}
       data-path="${esc(r.path)}" draggable="${editing ? 'false' : 'true'}" data-depth="${depth - 1}">
-    <span class="twist ${leaf || !r.isDir ? 'none' : ''}">${r.isDir ? ICONS.chev : ''}</span><span class="ico">${icon}</span>${
+    <span class="twist ${leaf || !r.isDir ? 'none' : ''}">${r.isDir ? twistie() : ''}</span><span class="ico">${icon}</span>${
       editing ? editorHtml() : `<span class="label">${label}</span>`
     }${hints}${r.changed ? '<span class="changed" title="Changed on the server since your last upload or download"></span>' : ''}${
       busy.has(r.path) ? '<span class="spin" title="Transferring…"></span>' : ''

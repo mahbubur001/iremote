@@ -273,6 +273,17 @@ svg .solid {
   cursor: default;
 }
 
+/* Rows with an entry are clickable (select, open, expand, drag): the hand cursor says so. */
+.row[data-path],
+.row[data-path] .twist,
+.row.note[data-retry] {
+  cursor: pointer;
+}
+
+.row .inline-edit {
+  cursor: text;
+}
+
 .row:hover {
   background: var(--hover);
 }
@@ -310,6 +321,22 @@ svg .solid {
 
 .row[aria-expanded='true'] > .twist svg {
   transform: rotate(90deg);
+}
+
+/* The arrow glyph (codicon or product icon theme) points down; closed folders turn it to the right. */
+.twist .tw-glyph {
+  display: inline-grid;
+  place-items: center;
+  width: 16px;
+  height: 16px;
+  font-size: 16px;
+  line-height: 1;
+  transform: rotate(-90deg);
+  transition: transform 0.12s;
+}
+
+.row[aria-expanded='true'] > .twist .tw-glyph {
+  transform: none;
 }
 
 .twist.none {
@@ -572,7 +599,8 @@ mark {
 @media (prefers-reduced-motion: reduce) {
   .spin,
   .skel,
-  .twist svg {
+  .twist svg,
+  .twist .tw-glyph {
     animation: none;
     transition: none;
   }
@@ -1102,7 +1130,8 @@ mark {
   width: 4px;
 }
 
-.tree.no-arrows .twist svg {
+.tree.no-arrows .twist svg,
+.tree.no-arrows .twist .tw-glyph {
   display: none;
 }
 
@@ -1111,4 +1140,11 @@ mark {
   flex: none;
   width: 16px;
   height: 16px;
+}
+
+/* Narrow view: the whole row picks the server; the "Browse" label gives the name its room. */
+@container (max-width: 300px) {
+  .srv-pick > .link {
+    display: none;
+  }
 }

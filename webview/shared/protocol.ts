@@ -260,6 +260,8 @@ export interface RhState {
   root?: { path: string; mapped: boolean; web: boolean; ssh: boolean };
   /** The file icon theme in use (absent: built-in icons); a new epoch drops the icons received so far. */
   fileIcons?: { epoch: number; hidesArrows: boolean };
+  /** The product icon theme's tree arrow (a down chevron, rotated when closed); absent: the codicon. */
+  twistie?: RhIcon;
   /** The project the view works for, and whether it has a default server (or group). */
   project?: { name: string; hasDefault: boolean };
   /** Server groups: the switcher lists their servers under them. */

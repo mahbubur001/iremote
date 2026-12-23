@@ -408,6 +408,7 @@ export class RemoteHostTree implements vscode.WebviewViewProvider, vscode.Dispos
       ],
       project: project ? { name: project.folder.name, hasDefault: this.config.defaultServers(project).length > 0 } : undefined,
       fileIcons: this.icons.active ? { epoch: this.iconEpoch, hidesArrows: this.icons.hidesArrows } : undefined,
+      twistie: this.icons.twistie(),
       clipboard: this.clipboardFilled,
       isMac: process.platform === 'darwin',
     });

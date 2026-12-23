@@ -64,7 +64,9 @@ export class FileIconTheme implements vscode.Disposable {
       this.emitter.fire();
     };
     this.disposables.push(
-      vscode.workspace.onDidChangeConfiguration((e) => (e.affectsConfiguration('workbench.iconTheme') || e.affectsConfiguration('iremote.remoteHost.fileIcons')) && reload()),
+      vscode.workspace.onDidChangeConfiguration(
+        (e) => (e.affectsConfiguration('workbench.iconTheme') || e.affectsConfiguration('workbench.productIconTheme') || e.affectsConfiguration('iremote.remoteHost.fileIcons')) && reload(),
+      ),
       vscode.window.onDidChangeActiveColorTheme(reload),
       vscode.extensions.onDidChange(reload),
     );
@@ -80,6 +82,7 @@ export class FileIconTheme implements vscode.Disposable {
 
   private load(): void {
     this.theme = undefined;
+    this.twistieDef = undefined;
     this.defs.clear();
     if (vscode.workspace.getConfiguration('iremote').get<string>('remoteHost.fileIcons', 'theme') !== 'theme') return;
     const id = vscode.workspace.getConfiguration('workbench').get<string | null>('iconTheme');
@@ -139,6 +142,42 @@ export class FileIconTheme implements vscode.Disposable {
     if (!map) return undefined;
     const n = name.toLowerCase();
     return (open ? map.folderNamesExpanded?.[n] ?? map.folderExpanded : map.folderNames?.[n] ?? map.folder) || undefined;
+  }
+
+  private twistieDef?: RhIcon | null;
+
+  /**
+   * The tree arrow of the active product icon theme (its "tree-item-expanded" glyph, as VS Code's own trees use), or
+   * undefined: the default codicon. File icon themes have no arrows.
+   */
+  twistie(): RhIcon | undefined {
+    if (this.twistieDef !== undefined) return this.twistieDef ?? undefined;
+    this.twistieDef = null;
+    const id = vscode.workspace.getConfiguration('workbench').get<string>('productIconTheme');
+    if (!id || id === 'Default') return undefined;
+    for (const ext of vscode.extensions.all) {
+      const themes = (ext.packageJSON?.contributes?.productIconThemes ?? []) as { id: string; path: string }[];
+      const contribution = themes.find((t) => t.id === id);
+      if (!contribution) continue;
+      try {
+        const file = join(ext.extensionPath, contribution.path);
+        const json = parseJsonc(readFileSync(file, 'utf8')) as Pick<ThemeJson, 'iconDefinitions' | 'fonts'>;
+        const def = json.iconDefinitions['tree-item-expanded'] ?? json.iconDefinitions['chevron-down'];
+        const font = json.fonts?.find((f) => f.id === (def?.fontId ?? json.fonts?.[0]?.id));
+        const src = font?.src[0];
+        if (def?.fontCharacter && font && src) {
+          const code = parseInt(def.fontCharacter.replace(/^\\/, ''), 16);
+          this.twistieDef = {
+            font: { id: `product-${font.id}`, src: `data:font/${src.format ?? 'woff'};base64,${readFileSync(join(dirname(file), src.path)).toString('base64')}` },
+            char: Number.isNaN(code) ? def.fontCharacter : String.fromCodePoint(code),
+          };
+        }
+      } catch {
+        this.twistieDef = null;
+      }
+      break;
+    }
+    return this.twistieDef ?? undefined;
   }
 
   /** What the webview draws for an icon id: an image or a font glyph. */
