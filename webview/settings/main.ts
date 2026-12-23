@@ -48,9 +48,9 @@ const TYPE_LABELS: Record<ServerType, string> = {
 type Family = 'sftp' | 'ftp' | 'webdav' | 'local' | 'inplace';
 const FAMILIES: [Family, string, string][] = [
   ['sftp', 'SFTP', 'SSH file transfer'],
-  ['ftp', 'FTP / FTPS', 'Plain or TLS'],
+  ['ftp', 'FTP', 'FTP or FTPS (TLS)'],
   ['webdav', 'WebDAV', 'HTTP(S) server'],
-  ['local', 'Local', 'Mounted folder'],
+  ['local', 'Local folder', 'Local, network or mounted folder'],
   ['inplace', 'In place', 'Project is the web root'],
 ];
 const family = (t: ServerType): Family => (t.startsWith('ftp') ? 'ftp' : (t as Family));
@@ -178,8 +178,11 @@ const textInput = (
     const err = opts.invalid?.(input.value);
     input.classList.toggle('invalid', !!err && touched);
     input.setAttribute('aria-invalid', String(!!err && touched));
-    const msg = input.closest('.field')?.querySelector('.field-error');
-    if (msg) msg.textContent = touched ? (err ?? '') : '';
+    input.dataset.error = touched ? (err ?? '') : '';
+    // A line can hold several inputs (host : port); its message shows the first one that is wrong.
+    const line = input.closest('.field');
+    const msg = line?.querySelector('.field-error');
+    if (msg) msg.textContent = [...line!.querySelectorAll<HTMLInputElement>('input[data-error]')].map((i) => i.dataset.error).find(Boolean) ?? '';
   };
   input.addEventListener('input', () => {
     touched = true;
@@ -1322,6 +1325,25 @@ const renderHead = () => {
 
 // ---- Connection tab ----------------------------------------------------------------------------------
 
+// One aligned form, like PhpStorm's dialog: labels in a narrow column, one line per setting, hairlines between sections.
+
+/** A form line: right-aligned label, the controls, then the error and an optional hint under the controls. */
+const row = (label: string, controls: (Node | null)[], opts: { id?: string; hint?: string } = {}) =>
+  h(
+    'div',
+    { class: 'field frow' },
+    h('label', { class: 'frow-label', for: opts.id }, label),
+    h('div', { class: 'frow-ctl' }, ...controls),
+    h('div', { class: 'field-error', role: 'alert' }),
+    opts.hint ? h('div', { class: 'hint' }, opts.hint) : null,
+  );
+
+const section = (caption: string | undefined, ...rows: (Node | null)[]) => h('section', { class: 'form-sec' }, caption ? h('div', { class: 'form-cap' }, caption) : null, ...rows);
+
+const sized = <T extends HTMLElement>(el: T, cls: string): T => (el.classList.add(cls), el);
+const unit = (text: string) => h('span', { class: 'unit' }, text);
+const note = (text: string) => h('span', { class: 'note' }, text);
+
 const secretField = (s: UiServer, kind: 'password' | 'passphrase') => {
   const has = kind === 'password' ? secrets[s.id]?.hasPassword : secrets[s.id]?.hasPassphrase;
   const change = secretChanges[s.id];
@@ -1330,9 +1352,9 @@ const secretField = (s: UiServer, kind: 'password' | 'passphrase') => {
   if (has && !change) {
     return h(
       'div',
-      { class: 'secret-saved' },
+      { class: 'secret-saved', title: 'Saved in the system keychain' },
       icon('lock'),
-      h('span', {}, 'Saved in system keychain'),
+      h('span', {}, 'In keychain'),
       linkButton('Change', () => {
         secretFor(s.id);
         renderBody();
@@ -1353,12 +1375,17 @@ const secretField = (s: UiServer, kind: 'password' | 'passphrase') => {
       secretFor(s.id)[kind] = v;
       markDirty(s);
     },
-    { type: 'password', id, placeholder: keeps ? 'Leave empty to keep the saved one' : kind === 'password' ? 'Asked on connect if left empty' : 'Asked on connect if needed' },
+    { type: 'password', id, placeholder: keeps ? 'Empty: keep the saved one' : kind === 'password' ? 'Asked on connect if empty' : 'Asked on connect if needed' },
   );
-  const remember = checkbox('Remember in system keychain', change ? change[saveKey] : true, (v) => {
-    secretFor(s.id)[saveKey] = v;
-    markDirty(s);
-  });
+  const remember = checkbox(
+    'Remember',
+    change ? change[saveKey] : true,
+    (v) => {
+      secretFor(s.id)[saveKey] = v;
+      markDirty(s);
+    },
+    'Store it in the system keychain',
+  );
   return h('div', { class: 'secret-field' }, input, remember);
 };
 
@@ -1381,182 +1408,143 @@ const changeType = (s: UiServer, t: ServerType) => {
   renderContent();
 };
 
-const serverCard = (s: UiServer) => {
+const serverSection = (s: UiServer) => {
   const fam = family(s.type);
   const types = h(
     'div',
-    { class: 'type-grid', role: 'radiogroup', 'aria-label': 'Server type' },
+    { class: 'type-tabs', role: 'radiogroup', 'aria-label': 'Server type' },
     ...FAMILIES.map(([f, title, desc]) =>
       h(
         'button',
         {
-          class: `type-card ${fam === f ? 'on' : ''}`,
+          class: `type-tab fam-${f} ${fam === f ? 'on' : ''}`,
           role: 'radio',
           'aria-checked': String(fam === f),
+          title: desc,
           on: { click: (e) => (e.preventDefault(), fam !== f && changeType(s, f)) },
         },
-        typeTile(f === 'ftp' && fam === 'ftp' ? s.type : f, 'md'),
-        h('span', { class: 'type-title' }, title),
-        h('span', { class: 'type-desc' }, desc),
+        glyph(f),
+        h('span', {}, title),
       ),
     ),
   );
-  const rows: Node[] = [field('Type', types)];
-  if (fam === 'ftp') {
-    rows.push(
-      h(
-        'div',
-        { class: 'inline-field' },
-        h('span', { class: 'hint' }, 'Security:'),
-        segmented(
-          s.type,
-          [
-            ['ftp', 'None (plain FTP)'],
-            ['ftps', 'Explicit TLS (FTPS)'],
-            ['ftps-implicit', 'Implicit TLS'],
-          ],
-          (t) => changeType(s, t),
-          'FTP security',
-        ),
-      ),
-    );
-  }
+  const rows: Node[] = [row('Type', [types])];
   if (s.type === 'inplace') {
-    rows.push(
-      h(
-        'p',
-        { class: 'hint' },
-        'The web server already serves this project (it lies under its document root), so nothing is copied. Set the web server URL and the web path of each mapping for Open in Browser; the Remote Host shows the project folder.',
-      ),
-    );
+    rows.push(row('', [note('The web server already serves this project (it lies under its document root), so nothing is copied. Mappings give the web path of each folder for Open in Browser.')]));
   } else if (s.type === 'local') {
-    rows.push(
-      field(
-        'Folder',
-        pathField(s.rootPath, (v) => ((s.rootPath = v), markDirty(s)), {
-          id: 'folder',
-          placeholder: '/path/to/mounted/folder',
-          browse: () => browseLocal(s.rootPath, true, false),
-          source: remoteSource(s, '', false),
-          invalid: (v) => (v.trim() ? undefined : 'Choose the target folder'),
-        }),
-        { id: 'folder', hint: 'Deployment target reachable through the file system (local disk, network share, mounted volume).' },
-      ),
-    );
+    const folder = pathField(s.rootPath, (v) => ((s.rootPath = v), markDirty(s)), {
+      id: 'folder',
+      placeholder: '/path/to/mounted/folder',
+      browse: () => browseLocal(s.rootPath, true, false),
+      source: remoteSource(s, '', false),
+      invalid: (v) => (v.trim() ? undefined : 'Choose the target folder'),
+    });
+    rows.push(row('Folder', [folder], { id: 'folder', hint: 'Local disk, network share or mounted volume.' }));
   } else if (s.type === 'webdav') {
-    rows.push(
-      field('Server URL', textInput(s.host, (v) => ((s.host = v.trim()), markDirty(s)), { id: 'host', placeholder: 'https://cloud.example.com/remote.php/dav/files/me', invalid: urlValidator }), { id: 'host' }),
-    );
+    const url = textInput(s.host, (v) => ((s.host = v.trim()), markDirty(s)), { id: 'host', mono: true, placeholder: 'https://cloud.example.com/remote.php/dav/files/me', invalid: urlValidator });
+    rows.push(row('URL', [sized(url, 'grow')], { id: 'host' }));
   } else {
-    rows.push(
-      h(
-        'div',
-        { class: 'host-row' },
-        field('Host', textInput(s.host, (v) => ((s.host = v.trim()), markDirty(s)), { id: 'host', placeholder: 'example.com', invalid: (v) => (v.trim() ? undefined : 'Host is required') }), { id: 'host' }),
-        field('Port', textInput(s.port?.toString(), (v) => ((s.port = v ? Number(v) : undefined), markDirty(s)), { id: 'port', placeholder: String(DEFAULT_PORTS[s.type] ?? ''), invalid: portValidator }), { id: 'port' }),
-      ),
-    );
+    const host = textInput(s.host, (v) => ((s.host = v.trim()), markDirty(s)), { id: 'host', mono: true, placeholder: 'example.com', invalid: (v) => (v.trim() ? undefined : 'Host is required') });
+    const port = textInput(s.port?.toString(), (v) => ((s.port = v ? Number(v) : undefined), markDirty(s)), { id: 'port', mono: true, label: 'Port', placeholder: String(DEFAULT_PORTS[s.type] ?? ''), invalid: portValidator });
+    let security: HTMLSelectElement | null = null;
+    if (fam === 'ftp') {
+      security = select(
+        s.type,
+        [
+          ['ftp', 'No encryption'],
+          ['ftps', 'Explicit TLS (FTPS)'],
+          ['ftps-implicit', 'Implicit TLS'],
+        ],
+        (t) => changeType(s, t),
+        'ftp-security',
+      );
+      security.setAttribute('aria-label', 'FTP security');
+    }
+    rows.push(row('Host', [sized(host, 'grow'), sized(unit(':'), 'sep'), sized(port, 'port'), security], { id: 'host' }));
   }
-  return card('Server', undefined, ...rows);
+  return section('Server', ...rows);
 };
 
-const authCard = (s: UiServer) => {
+const loginSection = (s: UiServer) => {
   if (s.type === 'local' || s.type === 'inplace') return null;
   const rows: Node[] = [];
-  const username = (placeholder = 'user') =>
-    field('Username', textInput(s.username, (v) => ((s.username = v), markDirty(s)), { id: 'username', placeholder }), { id: 'username' });
+  const user = sized(textInput(s.username, (v) => ((s.username = v), markDirty(s)), { id: 'username', placeholder: 'user' }), 'short');
+  const password = () => row('Password', [secretField(s, 'password')], { id: 'secret-password' });
   if (s.type === 'sftp') {
-    rows.push(
-      username(),
-      field(
-        'Method',
-        segmented(
-          s.auth ?? 'password',
-          [
-            ['password', 'Password'],
-            ['key', 'Key pair'],
-            ['openssh', 'OpenSSH config & agent'],
-            ['agent', 'Agent'],
-          ],
-          (v) => {
-            s.auth = v;
-            markDirty(s);
-            renderBody();
-          },
-          'Authentication method',
-        ),
-      ),
+    const method = segmented(
+      s.auth ?? 'password',
+      [
+        ['password', 'Password'],
+        ['key', 'Key pair'],
+        ['agent', 'Agent'],
+        ['openssh', '~/.ssh/config'],
+      ],
+      (v) => {
+        s.auth = v;
+        markDirty(s);
+        renderBody();
+      },
+      'Authentication method',
     );
+    rows.push(row('Username', [user, method], { id: 'username' }));
     if (s.auth === 'key') {
-      rows.push(
-        h(
-          'div',
-          { class: 'two-col' },
-          field(
-            'Private key file',
-            pathField(s.privateKeyPath ?? '', (v) => ((s.privateKeyPath = v), markDirty(s)), {
-              id: 'key',
-              placeholder: '~/.ssh/id_ed25519',
-              browse: () => browseLocal(s.privateKeyPath ?? '', false, false),
-              invalid: (v) => (v.trim() ? undefined : 'Private key file is required'),
-            }),
-            { id: 'key', hint: 'OpenSSH or PuTTY format.' },
-          ),
-          field('Passphrase', secretField(s, 'passphrase'), { id: 'secret-passphrase' }),
-        ),
-      );
+      const key = pathField(s.privateKeyPath ?? '', (v) => ((s.privateKeyPath = v), markDirty(s)), {
+        id: 'key',
+        placeholder: '~/.ssh/id_ed25519 (OpenSSH or PuTTY)',
+        browse: () => browseLocal(s.privateKeyPath ?? '', false, false),
+        invalid: (v) => (v.trim() ? undefined : 'Private key file is required'),
+      });
+      rows.push(row('Private key', [key], { id: 'key' }), row('Passphrase', [secretField(s, 'passphrase')], { id: 'secret-passphrase' }));
     } else if (s.auth === 'openssh') {
+      const alias = textInput(s.sshConfigHost, (v) => ((s.sshConfigHost = v), markDirty(s)), { id: 'alias', mono: true, placeholder: s.host || 'Host alias' });
       rows.push(
-        field('SSH config host', textInput(s.sshConfigHost, (v) => ((s.sshConfigHost = v), markDirty(s)), { id: 'alias', placeholder: s.host || 'Host alias from ~/.ssh/config' }), {
+        row('Host alias', [sized(alias, 'short'), unit('optional')], {
           id: 'alias',
-          optional: true,
-          hint: 'HostName, User, Port, IdentityFile and ProxyJump come from ~/.ssh/config; keys from the SSH agent. Empty: the host above.',
+          hint: 'HostName, User, Port, IdentityFile and ProxyJump come from ~/.ssh/config, keys from the SSH agent. Empty: the host above.',
         }),
       );
     } else if (s.auth === 'agent') {
-      rows.push(h('div', { class: 'hint' }, 'Keys are taken from the running SSH agent (SSH_AUTH_SOCK, or Pageant on Windows).'));
+      rows.push(row('', [note('Keys come from the running SSH agent (SSH_AUTH_SOCK, or Pageant on Windows).')]));
     } else {
-      rows.push(field('Password', secretField(s, 'password'), { id: 'secret-password' }));
+      rows.push(password());
     }
   } else if (s.type === 'webdav') {
-    rows.push(
-      field(
-        'Method',
-        segmented(
-          s.webdavAuth ?? 'basic',
-          [
-            ['basic', 'Basic'],
-            ['digest', 'Digest'],
-            ['none', 'None'],
-          ],
-          (v) => {
-            s.webdavAuth = v;
-            markDirty(s);
-            renderBody();
-          },
-          'Authentication method',
-        ),
-      ),
-    );
-    if (s.webdavAuth !== 'none') rows.push(h('div', { class: 'two-col' }, username(), field('Password', secretField(s, 'password'), { id: 'secret-password' })));
-  } else {
-    const anonymous = s.username === 'anonymous';
-    rows.push(
-      toggle('Login as anonymous', anonymous, (v) => {
-        s.username = v ? 'anonymous' : '';
+    const none = s.webdavAuth === 'none';
+    const method = segmented(
+      s.webdavAuth ?? 'basic',
+      [
+        ['basic', 'Basic'],
+        ['digest', 'Digest'],
+        ['none', 'None'],
+      ],
+      (v) => {
+        s.webdavAuth = v;
         markDirty(s);
         renderBody();
-      }),
+      },
+      'Authentication method',
     );
-    if (!anonymous) rows.push(h('div', { class: 'two-col' }, username(), field('Password', secretField(s, 'password'), { id: 'secret-password' })));
+    user.disabled = none;
+    rows.push(row('Username', [user, method], { id: 'username' }));
+    if (!none) rows.push(password());
+  } else {
+    const anonymous = s.username === 'anonymous';
+    user.disabled = anonymous;
+    const anon = checkbox('Anonymous', anonymous, (v) => {
+      s.username = v ? 'anonymous' : '';
+      markDirty(s);
+      renderBody();
+    });
+    rows.push(row('Username', [user, anon], { id: 'username' }));
+    if (!anonymous) rows.push(password());
   }
-  return card('Authentication', undefined, ...rows);
+  return section('Login', ...rows);
 };
 
-const pathsCard = (s: UiServer) => {
+const pathsSection = (s: UiServer) => {
   const rows: Node[] = [];
   if (s.type !== 'local' && s.type !== 'inplace') {
-    const rootInput = pathField(s.rootPath, (v) => ((s.rootPath = v), markDirty(s)), {
+    const root = pathField(s.rootPath, (v) => ((s.rootPath = v), markDirty(s)), {
       id: 'root-path',
       placeholder: '/',
       browse: () => pickRemoteFolder(s, s.rootPath),
@@ -1575,115 +1563,96 @@ const pathsCard = (s: UiServer) => {
         refreshTest(s);
       }
     };
-    rows.push(
-      field('Root path', h('div', { class: 'input-group' }, rootInput, button('Autodetect', () => void detect(), { icon: 'search', title: 'Use the login folder on the server' })), {
-        id: 'root-path',
-        hint: 'Mapping deployment paths and the Remote Host view are relative to this folder.',
-      }),
-    );
+    root.append(iconButton('wand', 'Autodetect (the login folder on the server)', () => void detect()));
+    rows.push(row('Root path', [root], { id: 'root-path', hint: 'Mapping paths and the Remote Host are relative to it.' }));
   }
-  rows.push(
-    field('Web server URL', textInput(s.webUrl, (v) => ((s.webUrl = v), markDirty(s)), { id: 'web-url', placeholder: 'https://example.com', invalid: (v) => (!v ? undefined : urlValidator(v)) }), {
-      id: 'web-url',
-      optional: true,
-      hint: 'Used by “Open in Browser” together with each mapping’s web path.',
-    }),
-  );
-  return card('Paths', undefined, ...rows);
+  const web = textInput(s.webUrl, (v) => ((s.webUrl = v), markDirty(s)), { id: 'web-url', mono: true, placeholder: 'https://example.com — for Open in Browser', invalid: (v) => (!v ? undefined : urlValidator(v)) });
+  rows.push(row('Web server URL', [sized(web, 'grow')], { id: 'web-url' }));
+  return section(s.type === 'inplace' ? 'Web' : 'Paths', ...rows);
 };
 
-const visibilityCard = (s: UiServer) =>
-  card(
-    undefined,
-    undefined,
-    toggle(
-      'Visible only for this project',
-      s.scope === 'project',
-      (v) => setScope(s, v ? 'project' : 'global'),
-      s.scope === 'project'
-        ? 'Stored in .vscode/iremote.json and listed only in this project.'
-        : 'Shared with all your projects; each project keeps its own mappings and excluded paths.',
-    ),
-  );
+const scopeRow = (s: UiServer) =>
+  row('', [
+    checkbox('Visible only for this project', s.scope === 'project', (v) => setScope(s, v ? 'project' : 'global')),
+    note(s.scope === 'project' ? 'Stored in .vscode/iremote.json, listed only here.' : 'Off: shared with all projects; mappings stay per project.'),
+  ]);
 
-const advancedCard = (s: UiServer) => {
-  if (s.type === 'inplace') return null;
+const advancedRows = (s: UiServer): { rows: Node[]; summary: string } => {
   const rows: Node[] = [];
-  const pairs: Node[] = [];
+  const num = (value: number | undefined, onChange: (v: string) => void, id: string, placeholder: string, label?: string) =>
+    sized(textInput(value?.toString(), onChange, { id, placeholder, label }), 'num');
+  const keepAlive = (placeholder: string) => num(s.keepAliveSeconds, (v) => ((s.keepAliveSeconds = v ? Number(v) : undefined), markDirty(s)), 'keepalive', placeholder, 'Keep-alive interval (s)');
+  const maxConn = num(s.maxConnections, (v) => ((s.maxConnections = v ? Math.max(1, Number(v)) : undefined), markDirty(s)), 'max-conn', s.type === 'sftp' ? '2' : '4');
+  const checks: Node[] = [];
   if (s.type === 'sftp') {
+    const jump = textInput(s.jumpHost, (v) => ((s.jumpHost = v), markDirty(s)), { id: 'jump', mono: true, placeholder: 'user@bastion.example.com:22 — optional (ProxyJump)' });
+    rows.push(row('Jump host', [sized(jump, 'grow')], { id: 'jump' }), row('Connections', [maxConn, unit('max.'), unit('Keep-alive'), keepAlive('30'), unit('s')], { id: 'max-conn' }));
+    checks.push(
+      checkbox('Use sudo to run SFTP server', !!s.sudo, (v) => ((s.sudo = v || undefined), markDirty(s), renderBody()), 'Edit files owned by root or the web server user. Needs passwordless sudo for sftp-server (sudo -n).'),
+      checkbox('Shell commands for content comparison', !!s.allowShellCommands, (v) => ((s.allowShellCommands = v), markDirty(s)), 'Runs sha1sum on the server instead of downloading files to compare them.'),
+    );
+  } else if (s.type.startsWith('ftp')) {
+    const cmd = textInput(s.keepAliveCommand, (v) => ((s.keepAliveCommand = v || undefined), markDirty(s)), { id: 'keepalive-cmd', mono: true, placeholder: 'NOOP', label: 'Keep-alive command' });
+    const encoding = select((s.encoding ?? 'utf8') as string, ENCODINGS.map((e) => [e, e]), (v) => ((s.encoding = v === 'utf8' ? undefined : v), markDirty(s)), 'encoding');
+    encoding.setAttribute('aria-label', 'Encoding');
     rows.push(
-      field('Jump host', textInput(s.jumpHost, (v) => ((s.jumpHost = v), markDirty(s)), { id: 'jump', mono: true, placeholder: 'user@bastion.example.com:22' }), {
-        id: 'jump',
-        optional: true,
-        hint: 'Connect through an SSH bastion first (ProxyJump).',
-      }),
+      row('Connections', [maxConn, unit('max.'), unit('Encoding'), encoding], { id: 'max-conn' }),
+      row('Keep-alive', [keepAlive('off'), unit('s, command'), sized(cmd, 'cmd')], { id: 'keepalive' }),
     );
-    pairs.push(
-      field('Keep-alive interval (s)', textInput(s.keepAliveSeconds?.toString(), (v) => ((s.keepAliveSeconds = v ? Number(v) : undefined), markDirty(s)), { id: 'keepalive', placeholder: '30' }), { id: 'keepalive' }),
+    checks.push(
+      checkbox('Passive mode', s.passive !== false, (v) => ((s.passive = v), markDirty(s)), 'Off: active mode (PORT/EPRT) — the server connects back to this computer, which needs a reachable address (no NAT).'),
+      checkbox('Hidden files', s.hiddenFiles !== false, (v) => ((s.hiddenFiles = v), markDirty(s)), 'Show and process hidden files. Off: files and folders starting with a dot are not listed, downloaded or synchronized.'),
+      checkbox('LIST instead of MLSD', !!s.alwaysUseList, (v) => ((s.alwaysUseList = v || undefined), markDirty(s)), 'For servers whose MLSD listings are wrong or incomplete.'),
+      checkbox('Compatible listing', !!s.listInFolder, (v) => ((s.listInFolder = v || undefined), markDirty(s)), 'Compatible with old servers: change into each folder and list it without a path (servers that ignore LIST arguments).'),
     );
+  } else if (s.type === 'webdav') {
+    rows.push(row('Connections', [maxConn, unit('max.')], { id: 'max-conn' }));
   }
-  if (s.type !== 'local') {
-    pairs.unshift(
-      field('Max. connections', textInput(s.maxConnections?.toString(), (v) => ((s.maxConnections = v ? Math.max(1, Number(v)) : undefined), markDirty(s)), { id: 'max-conn', placeholder: s.type === 'sftp' ? '2' : '4' }), {
-        id: 'max-conn',
-      }),
+  const tls = s.type === 'ftps' || s.type === 'ftps-implicit' || (s.type === 'webdav' && s.host.startsWith('https'));
+  if (tls) {
+    checks.push(
+      checkbox('Allow untrusted certificates', !!s.allowUntrustedCertificate, (v) => ((s.allowUntrustedCertificate = v), markDirty(s)), 'Self-signed or mismatched certificates prompt for confirmation instead of failing.'),
     );
-  }
-  if (s.type.startsWith('ftp')) {
-    pairs.push(
-      field('Keep-alive every (s)', textInput(s.keepAliveSeconds?.toString(), (v) => ((s.keepAliveSeconds = v ? Number(v) : undefined), markDirty(s)), { id: 'keepalive', placeholder: 'off' }), { id: 'keepalive' }),
-      field('Keep-alive command', textInput(s.keepAliveCommand, (v) => ((s.keepAliveCommand = v || undefined), markDirty(s)), { id: 'keepalive-cmd', mono: true, placeholder: 'NOOP' }), { id: 'keepalive-cmd' }),
-    );
-    pairs.push(field('Encoding', select((s.encoding ?? 'utf8') as string, ENCODINGS.map((e) => [e, e]), (v) => ((s.encoding = v === 'utf8' ? undefined : v), markDirty(s)), 'encoding'), { id: 'encoding' }));
-  }
-  if (pairs.length) rows.push(h('div', { class: 'two-col' }, ...pairs));
-  if (s.type === 'sftp') {
-    rows.push(toggle('Allow shell commands for content comparison', !!s.allowShellCommands, (v) => ((s.allowShellCommands = v), markDirty(s)), 'Runs sha1sum on the server instead of downloading files to compare them.'));
-    rows.push(
-      toggle('Use sudo to run SFTP server', !!s.sudo, (v) => ((s.sudo = v || undefined), markDirty(s), renderBody()), 'Edit files owned by root or the web server user. Needs passwordless sudo for sftp-server (sudo -n).'),
-    );
-    if (s.sudo) {
-      rows.push(
-        field('SFTP server path', textInput(s.sftpServerPath, (v) => ((s.sftpServerPath = v || undefined), markDirty(s)), { id: 'sftp-server', mono: true, placeholder: 'Detected (/usr/lib/openssh/sftp-server, /usr/libexec/openssh/sftp-server, …)' }), {
-          id: 'sftp-server',
-          optional: true,
-        }),
-      );
-    }
-  }
-  if (s.type.startsWith('ftp')) {
-    rows.push(toggle('Passive mode', s.passive !== false, (v) => ((s.passive = v), markDirty(s)), 'Off: active mode (PORT/EPRT) — the server connects back to this computer, which needs a reachable address (no NAT).'));
-    rows.push(toggle('Show and process hidden files', s.hiddenFiles !== false, (v) => ((s.hiddenFiles = v), markDirty(s)), 'Off: files and folders starting with a dot are not listed, downloaded or synchronized.'));
-    rows.push(toggle('Use LIST instead of MLSD', !!s.alwaysUseList, (v) => ((s.alwaysUseList = v || undefined), markDirty(s)), 'For servers whose MLSD listings are wrong or incomplete.'));
-    rows.push(toggle('Compatible with old servers when listing', !!s.listInFolder, (v) => ((s.listInFolder = v || undefined), markDirty(s)), 'Change into each folder and list it without a path (servers that ignore LIST arguments).'));
-  }
-  if (s.type === 'ftps' || s.type === 'ftps-implicit' || (s.type === 'webdav' && s.host.startsWith('https'))) {
-    rows.push(
-      toggle(
-        'Allow untrusted certificates (ask to accept)',
-        !!s.allowUntrustedCertificate,
-        (v) => ((s.allowUntrustedCertificate = v), markDirty(s)),
-        s.trustedCertificateFingerprint ? `Accepted certificate: ${s.trustedCertificateFingerprint}` : 'Self-signed or mismatched certificates prompt for confirmation instead of failing.',
-      ),
-    );
-    if (s.trustedCertificateFingerprint) rows.push(h('div', {}, button('Forget accepted certificate', () => ((s.trustedCertificateFingerprint = undefined), markDirty(s), renderBody()))));
   }
   if (s.type === 'ftps' || s.type === 'ftps-implicit') {
-    rows.push(toggle('Disable TLS 1.3', !!s.disableTls13, (v) => ((s.disableTls13 = v || undefined), markDirty(s)), 'Negotiate at most TLS 1.2, for servers that fail transfers over TLS 1.3.'));
+    checks.push(checkbox('Disable TLS 1.3', !!s.disableTls13, (v) => ((s.disableTls13 = v || undefined), markDirty(s)), 'Negotiate at most TLS 1.2, for servers that fail transfers over TLS 1.3.'));
   }
-  if (!rows.length) return null;
-  const summaryHint = s.type === 'sftp' ? 'jump host, keep-alive, connections, sudo' : s.type === 'local' ? '' : s.type === 'webdav' ? 'connections, certificates' : 'connections, encoding, passive mode, listing, keep-alive';
+  if (checks.length) rows.push(row('', [h('div', { class: 'checks' }, ...checks)]));
+  if (s.type === 'sftp' && s.sudo) {
+    const path = textInput(s.sftpServerPath, (v) => ((s.sftpServerPath = v || undefined), markDirty(s)), { id: 'sftp-server', mono: true, placeholder: 'Detected (/usr/lib/openssh/sftp-server, …)' });
+    rows.push(row('SFTP server', [sized(path, 'grow'), unit('optional')], { id: 'sftp-server' }));
+  }
+  if (tls && s.trustedCertificateFingerprint) {
+    rows.push(row('Certificate', [note(`Accepted: ${s.trustedCertificateFingerprint}`), linkButton('Forget', () => ((s.trustedCertificateFingerprint = undefined), markDirty(s), renderBody()))]));
+  }
+  const conns = `${s.maxConnections ?? (s.type === 'sftp' ? 2 : 4)} connections`;
+  const summary =
+    s.type === 'sftp'
+      ? ['jump host', 'keep-alive', 'sudo', conns]
+      : s.type === 'webdav'
+        ? [tls ? 'certificates' : '', conns]
+        : s.type.startsWith('ftp')
+          ? [`${s.passive === false ? 'active' : 'passive'} mode`, 'hidden files', 'listing', 'keep-alive', s.encoding ?? 'utf8', conns, tls ? 'TLS' : '']
+          : [];
+  return { rows, summary: summary.filter(Boolean).join(' · ') };
+};
+
+const advancedSection = (s: UiServer) => {
+  if (s.type === 'inplace' || s.type === 'local') return null;
+  const { rows, summary } = advancedRows(s);
   const details = h(
     'details',
-    { class: 'card advanced', open: advancedOpen },
-    h('summary', {}, icon('chevron-right'), h('span', { class: 'summary-title' }, 'Advanced'), summaryHint ? h('span', { class: 'hint' }, summaryHint) : null),
-    h('div', { class: 'card-body' }, ...rows),
+    { class: 'advanced', open: advancedOpen },
+    h('summary', {}, icon('chevron-right'), h('span', { class: 'summary-title' }, 'Advanced'), h('span', { class: 'hint' }, summary)),
+    h('div', { class: 'adv-body' }, ...rows),
   );
   details.addEventListener('toggle', () => (advancedOpen = details.open));
   return details;
 };
 
-const renderConnection = (s: UiServer): Node[] => [serverCard(s), authCard(s), pathsCard(s), visibilityCard(s), advancedCard(s)].filter((n): n is HTMLElement => !!n);
+const renderConnection = (s: UiServer): Node[] => [
+  h('div', { class: 'conn-form' }, serverSection(s), loginSection(s), pathsSection(s), section(undefined, scopeRow(s), advancedSection(s))),
+];
 
 // ---- Mappings tab ---------------------------------------------------------------------------------
 

@@ -80,6 +80,35 @@ describe('webviews in VS Code', { timeout: 240_000 }, () => {
   const shot = async (name: string) => {
     if (process.env.UI_SHOTS) await win.screenshot({ path: join(process.env.UI_SHOTS, `${name}.png`) });
   };
+  /**
+   * Like shot, with the window at desktop width. Tiling window managers hold the window at its tile size; simple
+   * fullscreen (macOS) and maximize are left alone.
+   */
+  const wideShot = async (name: string) => {
+    if (!process.env.UI_SHOTS) return;
+    const wide = (on: boolean) =>
+      app.evaluate(({ BrowserWindow }, on) => {
+        const w = BrowserWindow.getAllWindows()[0];
+        if (process.platform === 'darwin') w.setSimpleFullScreen(on);
+        else if (on) w.maximize();
+        else w.unmaximize();
+      }, on);
+    type Win = { innerWidth: number; innerHeight: number };
+    const width = () => win.evaluate(() => (globalThis as unknown as Win).innerWidth);
+    const before = await width();
+    await wide(true);
+    await eventually(async () => (await width()) >= 1200, 'the window is wide');
+    await win.waitForTimeout(500);
+    await shot(name);
+    await wide(false);
+    await eventually(async () => (await width()) <= before, 'the window is back').catch(async (e) => {
+      const now = await win.evaluate(() => [(globalThis as unknown as Win).innerWidth, (globalThis as unknown as Win).innerHeight]);
+      const bounds = await app.evaluate(({ BrowserWindow }) => [BrowserWindow.getAllWindows()[0].getBounds(), BrowserWindow.getAllWindows()[0].isSimpleFullScreen()]);
+      throw new Error(`${e.message}: ${before} → ${JSON.stringify(now)} ${JSON.stringify(bounds)}`);
+    });
+    // Webviews lay out again after the window; clicks right away can land on the old positions.
+    await win.waitForTimeout(800);
+  };
   const clipboard = () => app.evaluate(({ clipboard: c }) => c.readText());
   /** Clicks an editor title action of the active editor (its icon, or the "…" overflow menu). */
   const editorAction = async (label: string) => {
@@ -525,6 +554,47 @@ describe('webviews in VS Code', { timeout: 240_000 }, () => {
       assert.ok(!project.includes('shared.example.com'), 'not stored in the project file');
     });
 
+    it('the Connection tab is one compact form: methods, FTP security, anonymous, Advanced', async () => {
+      await st.locator('.server', { hasText: 'Shared UI' }).click();
+      await st.locator('.type-tab.on', { hasText: 'SFTP' }).waitFor();
+      assert.equal(await st.locator('.frow', { has: st.locator('#port') }).locator('#host').count(), 1, 'host and port on one line');
+      const method = (name: string) => {
+        const b = st.locator('.seg[aria-label="Authentication method"] button', { hasText: name });
+        return eventually(async () => (await b.click(), (await b.getAttribute('aria-checked')) === 'true'), `the ${name} method is chosen`);
+      };
+      await method('Key pair');
+      await st.locator('#key').waitFor();
+      await st.locator('#secret-passphrase').waitFor();
+      await wideShot('connection-sftp-key');
+      await method('Password');
+      await st.locator('#secret-password').waitFor();
+
+      await st.locator('.type-tab', { hasText: /^FTP$/ }).click();
+      await st.locator('#ftp-security').selectOption('ftps');
+      await st.locator('.type-tab.on', { hasText: /^FTP$/ }).waitFor();
+      const hostLine = st.locator('.frow', { has: st.locator('#host') });
+      await st.locator('#port').fill('abc');
+      await st.locator('#host').fill('shared.example.com');
+      assert.equal(await hostLine.locator('.field-error').textContent(), 'Port must be 1–65535', 'the port error stays while the host is edited');
+      await st.locator('#port').fill('');
+      assert.equal(await hostLine.locator('.field-error').textContent(), '');
+
+      const anonymous = st.locator('.frow', { has: st.locator('#username') }).getByLabel('Anonymous');
+      await anonymous.check();
+      assert.ok(await st.locator('#username').isDisabled(), 'no username for anonymous login');
+      assert.equal(await st.locator('#secret-password').count(), 0, 'no password for anonymous login');
+      await st.locator('details.advanced > summary').click();
+      await st.locator('#keepalive-cmd').waitFor();
+      await st.locator('.checks', { hasText: 'Passive mode' }).waitFor();
+      await wideShot('connection-ftp');
+
+      await st.locator('.frow', { has: st.locator('#username') }).getByLabel('Anonymous').uncheck();
+      await st.locator('details.advanced > summary').click();
+      await st.locator('.type-tab', { hasText: 'SFTP' }).click();
+      await st.locator('.type-tab.on', { hasText: 'SFTP' }).waitFor();
+      assert.equal(await st.locator('#ftp-security').count(), 0, 'no FTP security for SFTP');
+    });
+
     it('"Confirm uploading files" asks before a manual upload', async () => {
       await st.locator('.side-foot button', { hasText: 'Options' }).click();
       await st.locator('.switch-row', { hasText: 'Confirm uploading files' }).locator('.switch-title').click();
@@ -591,8 +661,9 @@ describe('webviews in VS Code', { timeout: 240_000 }, () => {
       await st.locator('.add-server').click();
       await win.keyboard.type('Docroot');
       await win.keyboard.press('Enter');
-      await st.locator('.type-card', { hasText: 'In place' }).click();
-      await st.locator('.card', { hasText: 'already serves this project' }).waitFor();
+      await st.locator('.type-tab', { hasText: 'In place' }).click();
+      await st.locator('.form-sec', { hasText: 'already serves this project' }).waitFor();
+      await wideShot('connection-inplace');
       assert.equal(await st.locator('#host').count(), 0, 'no host field');
       await st.locator('#web-url').fill('http://localhost:8080');
       await st.locator('.tabs button', { hasText: 'Mappings' }).click();

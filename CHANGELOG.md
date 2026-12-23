@@ -1,5 +1,20 @@
 # Changelog
 
+## 1.7.3
+
+- **Remote Host file icons follow your file icon theme** (Material Icon Theme, Seti, …) the way the Explorer resolves
+  them: file name, extension, language, then folder names (open / closed). The tree arrows come from the product icon
+  theme when it has them, else VS Code's chevron; themes that hide Explorer arrows hide them here too.
+  `iremote.remoteHost.fileIcons: "builtin"` keeps iRemote's own icons.
+- **No auto-selected server**: without a default server, the Remote Host starts empty and lists the project's servers
+  to pick from; the choice is remembered per project, and a hint offers **Use as default**. With a default server it
+  opens on that one, as before.
+- Remote Host rows show the hand cursor.
+- **Compact Connection tab** in Deployment settings: one aligned form with labels on the left and hairlines between
+  Server / Login / Paths, the server type as one row of icon tabs, FTP security as a menu next to *host : port*,
+  the SFTP method next to the username, the saved password as an inline *In keychain · Change · Forget*, Browse and
+  Autodetect inside the Root path field, and Advanced folded with a one-line summary. Narrow panes stack the labels.
+
 ## 1.7.2
 
 - **Automatic Upload** works like PhpStorm's Tools ▸ Deployment ▸ Automatic Upload: one click switches it on or off
