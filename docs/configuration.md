@@ -38,7 +38,7 @@ for the team); turning it off moves it back. Neovim's settings buffer (`a`) crea
 
 | Option | Default | PhpStorm equivalent |
 |---|---|---|
-| `autoUpload` | `never` | Upload changed files automatically to the default server: `always`, `onExplicitSave`, `never` |
+| `autoUpload` | `never` | Upload changed files automatically to the default server: `always` (every save, auto-save included), `onExplicitSave` (⌘S / Ctrl+S only), `never`. Per project. **Automatic Upload** (Remote Host … menu, Command Palette, status bar menu) switches between Never and the last mode used (Always at first); it refuses a default server that is In place or has no mappings, and without a default server offers the servers that can take uploads. **Automatic Upload Mode…** picks the mode |
 | `uploadAfterCommit` | `never` | Upload the files of each git commit made in VS Code to the default server: `never`, `ask` (a notification after each commit), `defaultServer` (always). Deleted files are left alone |
 | `skipExternalChanges` | `true` | Skip external changes (git checkout, build tools) |
 | `deleteRemoteOnLocalDelete` | `false` | Delete remote files when local are deleted (excluded remote paths inside a deleted folder are kept) |

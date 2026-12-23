@@ -64,7 +64,7 @@ require("neo-tree").setup({
 | `:IRemote download [server-id]` | Download from default server |
 | `:IRemote compare [server-id]` | Compare with Deployed Version — opens a diff tab (left: remote, read-only) |
 | `:IRemote server` | Pick the default server (written to `defaultServer`) |
-| `:IRemote autoupload [always\|onExplicitSave\|never]` | Upload changed files automatically |
+| `:IRemote autoupload [always\|onExplicitSave\|never]` | Upload changed files automatically (refused when the default server is missing, In place, or has no mappings) |
 | `:IRemote browser` | Open the file's web URL (mapping `web` + server `webUrl`) |
 | `:IRemote remote [float\|left\|right\|current]` | Remote Host (neo-tree `iremote` source) |
 | `:IRemote sync [paths…]` | Sync with Deployed (default: the project root) |

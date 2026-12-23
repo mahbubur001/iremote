@@ -1,5 +1,16 @@
 # Changelog
 
+## 1.7.2
+
+- **Automatic Upload** works like PhpStorm's Tools ▸ Deployment ▸ Automatic Upload: one click switches it on or off
+  for the current project (Remote Host … menu, Command Palette, and the status bar item, which now opens a small
+  menu). The title shows the mode — *Automatic Upload (Always)* / *(On Explicit Save)* — with a ✓ while it is on.
+  Turning it on checks the default server first: an *In place* server or one without mappings is refused with
+  PhpStorm's warning; without a default server, only servers (and groups) that can take uploads are offered. Off
+  remembers the mode, on restores it (Always at first). The three-way choice is **Automatic Upload Mode…**; the
+  switch is no longer in the Explorer / editor right-click menus.
+- Neovim: `:IRemote autoupload` refuses the same default servers.
+
 ## 1.7.1
 
 - 1.7.0 was not published (a release check failed on a timing-dependent test); 1.7.1 contains everything listed

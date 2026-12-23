@@ -21,7 +21,7 @@ dialogs as PhpStorm's **Deployment** settings and **Remote Host** tool window.
 | FTP: show and process hidden files, LIST instead of MLSD, compatible listing, keep-alive messages / command | ✓ |
 | Preserve original file permissions, use a temporary file during upload, operations logging | ✓ |
 | Default server, "Visible only for this project" | ✓ (unchecked = shared across projects, mappings stay per project) |
-| Upload changed files automatically: Always / On explicit save / Never | ✓ |
+| Upload changed files automatically: Always / On explicit save / Never | ✓ per project; **Automatic Upload** switches it on/off in one click (Remote Host … menu, Command Palette, status bar menu), checking the default server first like PhpStorm |
 | Skip external changes, delete remote files when local are deleted | ✓ |
 | Warn when uploading over newer file (timestamp & size / content) | ✓ with **Merge and Upload / Overwrite / Compare / Skip** |
 | Merge and upload (three-way, base revision per file) | ✓ VS Code's merge editor with your file, the server's copy and the base (option *Keep base copies for merging*); **Save and Upload** uploads the result |

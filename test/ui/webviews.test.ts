@@ -110,6 +110,7 @@ describe('webviews in VS Code', { timeout: 240_000 }, () => {
     write(join(workspace, 'notes.txt'), 'notes');
     write(join(workspace, 'confirm.txt'), 'confirm me');
     write(join(workspace, 'merge.php'), 'line 1\nline 2\nline 3\n');
+    write(join(workspace, 'auto.txt'), 'v1');
     write(join(workspace, '.vscode', 'iremote.json'), JSON.stringify({
       version: 1,
       defaultServer: 'local',
@@ -377,6 +378,44 @@ describe('webviews in VS Code', { timeout: 240_000 }, () => {
     });
   });
 
+  describe('Automatic Upload', () => {
+    const projectConfig = () => JSON.parse(readFileSync(join(workspace, '.vscode', 'iremote.json'), 'utf8'));
+
+    it('one click in the Remote Host … menu turns it on (Always); saving then uploads; the ✓ entry turns it off', async () => {
+      await openRemoteHost();
+      await viewMenu('Automatic Upload');
+      await eventually(() => projectConfig().options?.autoUpload === 'always', 'autoUpload: always');
+      await win.locator('.statusbar-item .codicon-cloud-upload').first().waitFor();
+
+      await win.keyboard.press(`${mod}+P`);
+      await win.keyboard.type('auto.txt');
+      await win.locator('.quick-input-list .monaco-list-row', { hasText: 'auto.txt' }).first().waitFor();
+      await win.keyboard.press('Enter');
+      await win.locator('.tab.active', { hasText: 'auto.txt' }).waitFor();
+      await typeInEditor(' saved');
+      await win.keyboard.press(`${mod}+S`);
+      const remote = join(serverRoot, 'site', 'auto.txt');
+      await eventually(() => existsSync(remote) && readFileSync(remote, 'utf8') === 'v1 saved', 'uploaded on save');
+
+      await openRemoteHost();
+      await win.locator('.part.sidebar a.action-label[aria-label$="More Actions..."]').filter({ visible: true }).first().click();
+      const on = win.locator('.monaco-menu .action-label', { hasText: '✓ Automatic Upload (Always)' }).filter({ visible: true }).first();
+      await on.waitFor();
+      await shot('auto-upload-menu');
+      await on.click();
+      await eventually(() => projectConfig().options?.autoUpload === 'never', 'autoUpload: never');
+    });
+
+    it('the status bar item opens a menu with the switch', async () => {
+      await win.locator('.statusbar-item', { hasText: 'UI Local' }).last().click();
+      const pick = win.locator('.quick-input-widget');
+      await pick.locator('.monaco-list-row', { hasText: 'Automatic Upload' }).first().waitFor();
+      await pick.locator('.monaco-list-row', { hasText: 'Set Default Server' }).first().waitFor();
+      await shot('auto-upload-status-menu');
+      await win.keyboard.press('Escape');
+    });
+  });
+
   describe('Source Control', () => {
     const remote = (name: string) => readFileSync(join(serverRoot, 'site', name), 'utf8');
 
@@ -394,7 +433,8 @@ describe('webviews in VS Code', { timeout: 240_000 }, () => {
       writeFileSync(join(workspace, 'hello.php'), '<?php echo 2;');
       const changed = win.locator('.scm-view .monaco-list-row', { hasText: 'hello.php' }).first();
       await changed.waitFor({ timeout: 30_000 });
-      await changed.click({ button: 'right' });
+      // On the name: the row's inline actions (shown on hover) have their own context menu.
+      await changed.locator('.label-name').first().click({ button: 'right' });
       await win.locator('.monaco-menu .action-label', { hasText: 'Deployment' }).filter({ visible: true }).first().hover();
       await win.keyboard.press('ArrowRight'); // opens the submenu of the hovered item (hover alone has a delay)
       const item = win.locator('.monaco-menu .action-label', { hasText: 'Upload to Default Server' }).filter({ visible: true }).first();
@@ -537,6 +577,22 @@ describe('webviews in VS Code', { timeout: 240_000 }, () => {
       await st.locator('.footer button', { hasText: 'Apply' }).click();
       await eventually(() => /"preserveLocalPermissions": true/.test(readFileSync(join(workspace, '.vscode', 'iremote.json'), 'utf8')), 'the option is saved');
       await eventually(() => /"iremote.log.level":\s*"errors"/.test(readFileSync(join(userData, 'User', 'settings.json'), 'utf8')), 'the log level setting is written');
+    });
+
+    it('Automatic Upload refuses an "In place" default server', async () => {
+      const servers = JSON.parse(readFileSync(join(userData, 'User', 'globalStorage', 'itemcoder.iremote', 'servers.json'), 'utf8')).servers as { id: string; type: string }[];
+      const inPlace = servers.find((x) => x.type === 'inplace');
+      assert.ok(inPlace, 'the in-place server exists');
+      const file = join(workspace, '.vscode', 'iremote.json');
+      writeFileSync(file, JSON.stringify({ ...JSON.parse(readFileSync(file, 'utf8')), defaultServer: inPlace.id }));
+      const item = win.locator('.statusbar-item', { hasText: 'Docroot' }).first();
+      await item.waitFor({ timeout: 15_000 });
+      await item.click();
+      await win.locator('.quick-input-widget .monaco-list-row', { hasText: 'Automatic Upload' }).first().click();
+      await win.locator('.monaco-dialog-box', { hasText: 'does not need automatic upload' }).waitFor();
+      await shot('auto-upload-inplace');
+      await answerDialog('Cancel');
+      assert.equal(JSON.parse(readFileSync(file, 'utf8')).options?.autoUpload ?? 'never', 'never', 'stays off');
     });
   });
 });

@@ -2,7 +2,7 @@
   "name": "iremote",
   "displayName": "Deployment & Remote Host",
   "description": "PhpStorm-style deployment for VS Code: SFTP, FTP, FTPS, WebDAV and local servers with path mappings, auto-upload, Remote Host browser, direct remote editing, sync and compare.",
-  "version": "1.7.1",
+  "version": "1.7.2",
   "publisher": "itemcoder",
   "license": "MIT",
   "repository": {
@@ -159,7 +159,28 @@
       },
       {
         "command": "iremote.toggleAutoUpload",
-        "title": "Toggle Automatic Upload",
+        "title": "Automatic Upload",
+        "category": "iRemote",
+        "icon": "$(cloud-upload)"
+      },
+      {
+        "command": "iremote.toggleAutoUpload.always",
+        "title": "✓ Automatic Upload (Always)",
+        "category": "iRemote"
+      },
+      {
+        "command": "iremote.toggleAutoUpload.explicit",
+        "title": "✓ Automatic Upload (On Explicit Save)",
+        "category": "iRemote"
+      },
+      {
+        "command": "iremote.autoUploadMode",
+        "title": "Automatic Upload Mode…",
+        "category": "iRemote"
+      },
+      {
+        "command": "iremote.statusBarMenu",
+        "title": "Deployment Status Menu",
         "category": "iRemote"
       },
       {
@@ -695,6 +716,26 @@
         {
           "command": "iremote.uploadAllOpenFilesTo",
           "when": "iremote.hasServers"
+        },
+        {
+          "command": "iremote.statusBarMenu",
+          "when": "false"
+        },
+        {
+          "command": "iremote.toggleAutoUpload",
+          "when": "iremote.hasServers && (!iremote.autoUpload || iremote.autoUpload == never)"
+        },
+        {
+          "command": "iremote.toggleAutoUpload.always",
+          "when": "iremote.autoUpload == always"
+        },
+        {
+          "command": "iremote.toggleAutoUpload.explicit",
+          "when": "iremote.autoUpload == onExplicitSave"
+        },
+        {
+          "command": "iremote.autoUploadMode",
+          "when": "iremote.hasServers"
         }
       ],
       "explorer/context": [
@@ -764,10 +805,6 @@
           "command": "iremote.openInBrowser",
           "group": "3_misc@1",
           "when": "iremote.hasDefaultServer"
-        },
-        {
-          "command": "iremote.toggleAutoUpload",
-          "group": "4_settings@1"
         },
         {
           "command": "iremote.browseRemoteHost",
@@ -906,6 +943,26 @@
           "command": "iremote.remote.toggleHighlightMappings.on",
           "when": "view == iremote.remoteHost && iremote.remoteHost.highlightMappings",
           "group": "0_view_hl@2"
+        },
+        {
+          "command": "iremote.toggleAutoUpload",
+          "when": "view == iremote.remoteHost && (!iremote.autoUpload || iremote.autoUpload == never)",
+          "group": "0_deploy@1"
+        },
+        {
+          "command": "iremote.toggleAutoUpload.always",
+          "when": "view == iremote.remoteHost && iremote.autoUpload == always",
+          "group": "0_deploy@1"
+        },
+        {
+          "command": "iremote.toggleAutoUpload.explicit",
+          "when": "view == iremote.remoteHost && iremote.autoUpload == onExplicitSave",
+          "group": "0_deploy@1"
+        },
+        {
+          "command": "iremote.setDefaultServer",
+          "when": "view == iremote.remoteHost",
+          "group": "0_deploy@2"
         }
       ],
       "view/item/context": [],

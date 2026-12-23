@@ -53,6 +53,8 @@ export class StatusBar implements vscode.Disposable {
   private update(): void {
     const enabled = vscode.workspace.getConfiguration('iremote').get<boolean>('statusBar.enabled', true);
     const project = this.activeProject();
+    // The Remote Host … menu shows "✓ Automatic Upload (mode)" for the active project.
+    void vscode.commands.executeCommand('setContext', 'iremote.autoUpload', project?.config.options.autoUpload ?? 'never');
     if (!enabled || !project || this.config.servers(project).length === 0) {
       this.server.hide();
       this.transfers.hide();
@@ -67,9 +69,9 @@ export class StatusBar implements vscode.Disposable {
     this.server.tooltip = new vscode.MarkdownString(
       `**iRemote** — ${project.folder.name}\n\nDefault ${group ? `server group: ${group.name} — ${targets.map((s) => s.name).join(', ') || 'no servers'}` : `server: ${name ?? '—'}`}\n\nAutomatic upload: ${
         mode === 'always' ? 'Always' : mode === 'onExplicitSave' ? 'On explicit save' : 'Never'
-      }\n\nClick to change the default server.`,
+      }\n\nClick for Automatic Upload and the default server.`,
     );
-    this.server.command = 'iremote.setDefaultServer';
+    this.server.command = 'iremote.statusBarMenu';
     this.server.show();
 
     const pending = this.queue.pendingCount;

@@ -137,6 +137,17 @@ export const pickTargets = async (config: ConfigStore, project: Project, placeHo
   return picked?.targets ?? [];
 };
 
+/** The project of the active editor; otherwise the only project, or one picked from the list. */
+export const pickProjectFor = async (config: ConfigStore, placeHolder: string): Promise<Project | undefined> => {
+  const active = vscode.window.activeTextEditor?.document.uri;
+  const fromEditor = active && config.projectFor(active);
+  if (fromEditor) return fromEditor;
+  const projects = config.projects;
+  if (projects.length <= 1) return projects[0];
+  const picked = await vscode.window.showQuickPick(projects.map((p) => ({ label: p.folder.name, description: p.root, project: p })), { placeHolder });
+  return picked?.project;
+};
+
 export const defaultOrPick = async (config: ConfigStore, project: Project, placeHolder: string): Promise<ResolvedServer | undefined> =>
   config.defaultServer(project) ?? pickServer(config, project, placeHolder);
 

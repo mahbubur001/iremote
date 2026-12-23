@@ -194,7 +194,16 @@ rpc.on('setDefaultServer', async ({ path, serverId }: { path: string; serverId: 
 
 rpc.on('setAutoUpload', async ({ path, mode }: { path: string; mode: AutoUploadMode }) => {
   if (!['always', 'onExplicitSave', 'never'].includes(mode)) throw new Error(`Invalid mode "${mode}".`);
-  await ready().config.setAutoUpload(await projectFor(ready(), path), mode);
+  const c = ready();
+  const project = await projectFor(c, path);
+  if (mode !== 'never') {
+    // The checks PhpStorm makes before switching automatic upload on.
+    const server = c.config.defaultServer(project);
+    if (!server) throw new Error('Automatic upload needs a default server (:IRemote server).');
+    if (server.type === 'inplace') throw new Error(`Default server "${server.name}" does not need automatic upload: it already contains the project (In place).`);
+    if (!c.config.target(server).mapper.hasMappings) throw new Error(`Automatic upload will not work, because default server "${server.name}" has no valid mappings.`);
+  }
+  await c.config.setAutoUpload(project, mode);
   return true;
 });
 

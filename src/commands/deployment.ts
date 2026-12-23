@@ -2,13 +2,12 @@ import * as vscode from 'vscode';
 import { promises as fs } from 'node:fs';
 import { basename } from 'node:path';
 import type { Services } from '../services';
-import type { Project } from '../config/ConfigStore';
-import type { AutoUploadMode } from '../config/schema';
 import { remoteUri } from '../fs/uri';
-import { transferable, confirmUpload, defaultOrPick, groupByProject, guarded, pickTargets, pickServer, pickServers, reportResult, resolveTargets } from './helpers';
+import { pickProjectFor, transferable, confirmUpload, defaultOrPick, groupByProject, guarded, pickTargets, pickServer, pickServers, reportResult, resolveTargets } from './helpers';
 import { errorMessage, isRemoteError } from '../protocol/types';
 import { SyncPanel } from '../webviews/SyncPanel';
 import { SettingsPanel } from '../webviews/SettingsPanel';
+import { autoUploadTitle } from './autoUpload';
 import { log } from '../util/log';
 
 type QuickListItem = vscode.QuickPickItem & { command?: string; key?: string };
@@ -41,7 +40,7 @@ const showDeploymentQuickList = async (config: Services['config']): Promise<void
     (remote || !!project) && { label: 'Select in Remote Host', command: 'iremote.remote.selectOpened', iconPath: new vscode.ThemeIcon('target') },
     { label: 'Browse Remote Host', command: 'iremote.browseRemoteHost', iconPath: new vscode.ThemeIcon('remote-explorer') },
     sep('Settings'),
-    { label: 'Automatic Upload…', command: 'iremote.toggleAutoUpload', iconPath: new vscode.ThemeIcon('cloud') },
+    { label: autoUploadTitle(project), command: 'iremote.toggleAutoUpload', iconPath: new vscode.ThemeIcon('cloud-upload') },
     { label: 'Deployment Settings…', command: 'iremote.openSettings', iconPath: new vscode.ThemeIcon('settings-gear') },
   ];
   const items = entries.filter((e): e is QuickListItem => !!e).filter((e, i, all) => e.kind !== vscode.QuickPickItemKind.Separator || all[i + 1]?.kind !== vscode.QuickPickItemKind.Separator);
@@ -202,19 +201,7 @@ export const registerDeploymentCommands = (s: Services): vscode.Disposable[] => 
     );
   };
 
-  const setAutoUpload = async (project: Project, mode: AutoUploadMode) => {
-    await config.saveProject(project, { ...project.config, options: { ...project.config.options, autoUpload: mode } });
-  };
-
-  const pickProject = async (placeHolder: string): Promise<Project | undefined> => {
-    const active = vscode.window.activeTextEditor?.document.uri;
-    const fromEditor = active && config.projectFor(active);
-    if (fromEditor) return fromEditor;
-    const projects = config.projects;
-    if (projects.length <= 1) return projects[0];
-    const picked = await vscode.window.showQuickPick(projects.map((p) => ({ label: p.folder.name, description: p.root, project: p })), { placeHolder });
-    return picked?.project;
-  };
+  const pickProject = (placeHolder: string) => pickProjectFor(config, placeHolder);
 
   return [
     vscode.commands.registerCommand('iremote.uploadToDefault', guarded('Upload', (...args: unknown[]) => upload(true, args))),
@@ -243,30 +230,6 @@ export const registerDeploymentCommands = (s: Services): vscode.Disposable[] => 
           const server = await pickServer(config, project, 'Sync with deployed to…');
           if (server && transferable(server)) SyncPanel.show(s, server, paths);
         }
-      }),
-    ),
-
-    vscode.commands.registerCommand(
-      'iremote.toggleAutoUpload',
-      guarded('Automatic upload', async () => {
-        const project = await pickProject('Configure automatic upload for…');
-        if (!project) return;
-        if (!config.defaultServer(project)) {
-          const c = await vscode.window.showWarningMessage('Automatic upload needs a default server.', 'Set Default Server…');
-          if (c) await vscode.commands.executeCommand('iremote.setDefaultServer');
-          if (!config.defaultServer(project)) return;
-        }
-        const current = project.config.options.autoUpload;
-        const items: { label: string; mode: AutoUploadMode; description?: string }[] = [
-          { label: 'Always', mode: 'always', description: 'Upload on every save, including auto-save' },
-          { label: 'On explicit save action', mode: 'onExplicitSave', description: 'Upload only on Ctrl/Cmd+S' },
-          { label: 'Never', mode: 'never' },
-        ];
-        const picked = await vscode.window.showQuickPick(
-          items.map((i) => ({ ...i, label: `${i.mode === current ? '$(check) ' : ''}${i.label}` })),
-          { placeHolder: `Automatic upload to ${config.defaultName(project)}` },
-        );
-        if (picked) await setAutoUpload(project, picked.mode);
       }),
     ),
 
