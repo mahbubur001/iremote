@@ -594,5 +594,13 @@ describe('webviews in VS Code', { timeout: 240_000 }, () => {
       await answerDialog('Cancel');
       assert.equal(JSON.parse(readFileSync(file, 'utf8')).options?.autoUpload ?? 'never', 'never', 'stays off');
     });
+
+    it('the status bar item is hidden in a project that does not deploy (only shared servers without mappings)', async () => {
+      const file = join(workspace, '.vscode', 'iremote.json');
+      const cfg = JSON.parse(readFileSync(file, 'utf8'));
+      writeFileSync(file, JSON.stringify({ version: 1, options: cfg.options, servers: [], globalServerData: {} }));
+      await eventually(async () => (await win.locator('.statusbar-item', { hasText: 'Docroot' }).count()) === 0, 'the default server item is gone');
+      assert.equal(await win.locator('.statusbar-item', { hasText: 'No default server' }).count(), 0, 'no "No default server" either');
+    });
   });
 });

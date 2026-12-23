@@ -112,7 +112,7 @@ Settings are stored in `.vscode/iremote.json` (validated by a JSON schema). Exam
 | `iremote.ssh.knownHostsFiles` | `[]` | Extra known_hosts files (like OpenSSH `UserKnownHostsFile`); `~/.ssh/known_hosts` is always used. |
 | `iremote.connection.timeoutSeconds` | `20` | Connection / command timeout. |
 | `iremote.connection.idleCloseSeconds` | `300` | Close idle connections after this time. |
-| `iremote.statusBar.enabled` | `true` | Default server and transfer status in the status bar. |
+| `iremote.statusBar.enabled` | `true` | Default server and transfer status in the status bar (the server item only in projects that deploy: a default server, or a server with mappings for the project; click it for Automatic Upload and the default server). |
 | `iremote.log.level` | `brief` | `errors`, `brief` or `details` (protocol trace) in the *iRemote* output channel. |
 | `iremote.git.offerToIgnoreConfig` | `true` | When `.vscode/iremote.json` is first created in a git repository, offer to add it to `.gitignore`. |
 

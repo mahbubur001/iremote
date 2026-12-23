@@ -55,11 +55,25 @@ export class StatusBar implements vscode.Disposable {
     const project = this.activeProject();
     // The Remote Host … menu shows "✓ Automatic Upload (mode)" for the active project.
     void vscode.commands.executeCommand('setContext', 'iremote.autoUpload', project?.config.options.autoUpload ?? 'never');
-    if (!enabled || !project || this.config.servers(project).length === 0) {
+    if (!enabled) {
       this.server.hide();
       this.transfers.hide();
       return;
     }
+    if (project && this.usesDeployment(project)) this.showServer(project);
+    else this.server.hide();
+    this.showTransfers();
+  }
+
+  /**
+   * The project deploys somewhere: a default server is set, or a server has mappings for it. Servers are shared with
+   * all projects by default, so merely having servers does not count — other projects keep a quiet status bar.
+   */
+  private usesDeployment(project: Project): boolean {
+    return !!project.config.defaultServer || this.config.servers(project).some((s) => s.mappings.length > 0);
+  }
+
+  private showServer(project: Project): void {
     const targets = this.config.defaultServers(project);
     const group = this.config.defaultGroup(project);
     const name = group ? `${group.name} (${targets.length})` : targets[0]?.name;
@@ -73,7 +87,10 @@ export class StatusBar implements vscode.Disposable {
     );
     this.server.command = 'iremote.statusBarMenu';
     this.server.show();
+  }
 
+  /** Transfers in progress or failed, whichever project they belong to. */
+  private showTransfers(): void {
     const pending = this.queue.pendingCount;
     const failed = this.queue.tasks.filter((t) => t.status === 'failed').length;
     if (pending) {

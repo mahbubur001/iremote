@@ -10,6 +10,7 @@
   remembers the mode, on restores it (Always at first). The three-way choice is **Automatic Upload Mode…**; the
   switch is no longer in the Explorer / editor right-click menus.
 - Neovim: `:IRemote autoupload` refuses the same default servers.
+- The status bar item shows only in projects that deploy (a default server, or a server with mappings for the project): servers shared with all projects no longer put "No default server" into every window.
 
 ## 1.7.1
 
