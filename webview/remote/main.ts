@@ -1,6 +1,6 @@
 import './style.css';
 import { vscode } from '../shared/dom';
-import type { RemoteHostToHost, RemoteHostToWebview, RhRow, RhServer, RhState, ServerType } from '../shared/protocol';
+import type { RemoteHostToHost, RemoteHostToWebview, RhIcon, RhRow, RhServer, RhState, ServerType } from '../shared/protocol';
 
 // ---- State ---------------------------------------------------------------------------------------
 
@@ -91,6 +91,34 @@ const fileIcon = (name: string) => {
   return `<svg class="file" viewBox="0 0 16 16" aria-hidden="true"><path d="M3.25 1.75h6.5l3 3v9.5h-9.5z" class="fill"/><path d="M9.75 1.75v3h3"/>${
     label ? `<rect x="1" y="8.2" width="${w}" height="6" rx="1.2" class="tag tag-${color}"/><text x="${1 + w / 2}" y="12.6" text-anchor="middle" class="tag-text">${esc(label)}</text>` : ''
   }</svg>`;
+};
+
+/** Icons of the active file icon theme received so far (by icon id), and the theme fonts already loaded. */
+const themeIcons = new Map<string, RhIcon>();
+const fontsLoaded = new Set<string>();
+let iconEpoch = -1;
+const fontFamily = (id: string) => `iremote-icon-${id.replace(/[^\w-]/g, '_')}`;
+const addIcons = (icons?: Record<string, RhIcon>) => {
+  for (const [id, def] of Object.entries(icons ?? {})) {
+    themeIcons.set(id, def);
+    const font = def.font;
+    if (font?.src && !fontsLoaded.has(font.id)) {
+      fontsLoaded.add(font.id);
+      // The CSP allows no inline style sheets: theme fonts are registered through the FontFace API.
+      void new FontFace(fontFamily(font.id), `url(${font.src})`)
+        .load()
+        .then((face) => (document.fonts.add(face), render()))
+        .catch(() => undefined);
+    }
+  }
+};
+/** A theme icon, or undefined to use the built-in one. Glyph styles are applied after rendering (CSSOM). */
+const themedIcon = (id?: string): string | undefined => {
+  const def = id ? themeIcons.get(id) : undefined;
+  if (!def) return undefined;
+  if (def.src) return `<img class="ti" src="${def.src}" alt="">`;
+  if (def.char && def.font) return `<span class="tf" data-font="${esc(def.font.id)}" data-color="${esc(def.color ?? '')}" data-size="${esc(def.size ?? '')}">${esc(def.char)}</span>`;
+  return undefined;
 };
 
 // ---- Listing -------------------------------------------------------------------------------------
@@ -209,7 +237,10 @@ const rowHtml = (r: RhRow, depth: number): string => {
   const classes = ['row', sel.includes(r.path) ? 'sel' : '', cursor === r.path ? 'cursor' : '', r.state, dropTarget === r.path ? 'drop' : '', r.isDir ? 'dir' : 'file', maproot ? 'maproot' : '', symlink ? 'symlink' : '']
     .filter(Boolean)
     .join(' ');
-  const icon = r.isDir ? (r.state === 'excluded' ? ICONS.excluded : isOpen ? ICONS.folderOpen : ICONS.folder) : fileIcon(r.name);
+  const icon =
+    r.isDir && r.state === 'excluded'
+      ? ICONS.excluded
+      : (themedIcon(r.isDir && isOpen ? (r.iconOpen ?? r.icon) : r.icon) ?? (r.isDir ? (isOpen ? ICONS.folderOpen : ICONS.folder) : fileIcon(r.name)));
   let label = esc(r.name);
   if (query) {
     const i = r.name.toLowerCase().indexOf(query.toLowerCase());
@@ -316,6 +347,20 @@ const render = () => {
     return;
   }
   const s = server();
+  if (!s && st.servers.length) {
+    // Servers exist but this project has no default and none was chosen: nothing is connected until one is picked.
+    const project = st.project?.name ?? 'this project';
+    app.innerHTML = `<div class="toolbar"><button class="server-box unset ${document.querySelector('.server-popup') ? 'open' : ''}" data-act="servers" title="Choose server" aria-haspopup="listbox">
+        <span class="dot"></span><span class="nm">Select a server…</span><span class="meta"></span>${ICONS.chevDown}</button></div>
+      <div class="empty pick"><div class="art">${ICONS.cloud}</div><h4>No server selected for ${esc(project)}</h4>
+      <p>This project has no default server. Pick one to browse it — nothing connects until you do.</p>
+      <div class="srvlist" role="list">${st.servers
+        .map((x) => `<div class="srv-pick" role="listitem" data-pick="${esc(x.id)}" title="Browse ${esc(x.name)}">${typeIcon(x.type)}<span class="two"><span>${esc(x.name)}</span><small>${TYPE_LABEL[x.type]} · ${esc(x.address)}</small></span><span class="link">Browse</span></div>`)
+        .join('')}</div>
+      <div class="pick-links"><span class="link" data-run="iremote.setDefaultServer">Set Default Server…</span><span class="link" data-run="iremote.openSettings">Add Server…</span></div></div>
+      <div class="foot"><span class="dot small"></span><span>Not connected</span></div>`;
+    return;
+  }
   if (!s) {
     app.innerHTML = `<div class="empty"><div class="art">${ICONS.cloud}</div><h4>No deployment servers yet</h4>
       <p>Add an SFTP, FTP, WebDAV or local server to browse it here and deploy your project.</p>
@@ -331,7 +376,11 @@ const render = () => {
         <span class="nm">${esc(s.name)}</span>${s.isDefault ? `<span class="def" title="Default server">${ICONS.star}</span>` : ''}
         <span class="meta">${TYPE_LABEL[s.type]} · ${esc(s.address)}</span>${ICONS.chevDown}</button>
       <button class="ib" data-run="iremote.openSettings" data-arg="${esc(s.id)}" title="Deployment Settings…">${ICONS.dots}</button>
-    </div>${crumbs()}`;
+    </div>${
+      st.project && !st.project.hasDefault
+        ? `<div class="hintbar">Browsing <b>${esc(s.name)}</b> — ${esc(st.project.name)} has no default server.<span class="grow"></span><span class="link" data-default="${esc(s.id)}">Use as default</span><span class="link" data-clear>Clear</span></div>`
+        : ''
+    }${crumbs()}`;
   const cols = detailsOn()
     ? `<div class="cols"><span class="c-name">Name</span>${d.size ? '<span class="col c-size">Size</span>' : ''}${d.date ? '<span class="col c-date">Modified</span>' : ''}${d.permissions ? '<span class="col c-perm">Permissions</span>' : ''}</div>`
     : '';
@@ -341,7 +390,7 @@ const render = () => {
         <div class="acts"><span class="link" data-retry="${esc(rootPath)}">Retry</span><span class="link" data-run="iremote.openSettings" data-arg="${esc(s.id)}">Edit Server…</span><span class="link" data-run="iremote.showLog">Show Log</span></div></div></div>`;
   } else {
     const hits = query ? matches().length : 0;
-    body = `<div class="tree ${detailsOn() ? 'with-cols' : ''}" tabindex="0" role="tree" aria-label="${esc(s.name)}" aria-multiselectable="true">${childrenHtml(rootPath, 1)}${
+    body = `<div class="tree ${detailsOn() ? 'with-cols' : ''} ${st.fileIcons?.hidesArrows ? 'no-arrows' : ''}" tabindex="0" role="tree" aria-label="${esc(s.name)}" aria-multiselectable="true">${childrenHtml(rootPath, 1)}${
       rootListing?.rows && rootListing.rows.length === 0 && !(edit && edit.path === rootPath) ? '<div class="empty-folder">This folder is empty.</div>' : ''
     }<div class="speed ${query ? 'on' : ''} ${query && !hits ? 'none' : ''}" aria-live="polite">${ICONS.search}<span class="q">${esc(query)}</span><span class="n">${
       query ? (hits ? `${hits} match${hits > 1 ? 'es' : ''} · ↑↓` : 'No matches') : ''
@@ -360,6 +409,11 @@ const render = () => {
   // The webview's CSP forbids inline style attributes; indentation and widths are applied through the CSSOM instead.
   for (const el of app.querySelectorAll<HTMLElement>('[data-depth]')) el.style.setProperty('--depth', el.dataset.depth!);
   for (const el of app.querySelectorAll<HTMLElement>('[data-w]')) el.style.width = `${el.dataset.w}px`;
+  for (const el of app.querySelectorAll<HTMLElement>('.tf[data-font]')) {
+    el.style.setProperty('font-family', fontFamily(el.dataset.font!));
+    if (el.dataset.color) el.style.setProperty('color', el.dataset.color);
+    if (el.dataset.size) el.style.setProperty('font-size', el.dataset.size);
+  }
   const fresh = app.querySelector<HTMLElement>('.tree');
   if (fresh) {
     fresh.scrollTop = scroll;
@@ -629,7 +683,7 @@ const showTip = (rowEl: HTMLElement) => {
   el.className = 'popup tip';
   const state = r.state === 'excluded' ? '<span class="badge excluded-badge">excluded</span>' : r.state === 'mapped' ? '<span class="badge mapped-badge">mapped</span>' : '<span class="badge">not mapped</span>';
   const line = (k: string, v?: string) => (v ? `<dt>${k}</dt><dd>${esc(v)}</dd>` : '');
-  el.innerHTML = `<h5>${r.isDir ? ICONS.folder : fileIcon(r.name)}<span class="ellipsis">${esc(r.name)}</span>${state}</h5><dl>${line('Server', r.path)}${line('Local', r.localPath)}${
+  el.innerHTML = `<h5>${themedIcon(r.icon) ?? (r.isDir ? ICONS.folder : fileIcon(r.name))}<span class="ellipsis">${esc(r.name)}</span>${state}</h5><dl>${line('Server', r.path)}${line('Local', r.localPath)}${
     r.isDir ? '' : line('Size', `${r.size}${r.bytes >= 1024 ? ` (${r.bytes.toLocaleString()} bytes)` : ''}`)
   }${line('Link to', r.isLink ? (r.linkTarget ?? 'unknown target') : undefined)}${line('Modified', r.date + (r.changed ? ' · changed on the server' : ''))}${line('Permissions', r.permissions ? `${r.permissions}${r.mode ? ` (${r.mode})` : ''}` : undefined)}</dl>`;
   const box = rowEl.getBoundingClientRect();
@@ -740,6 +794,11 @@ app.addEventListener('mousedown', (e) => {
 
 app.addEventListener('click', (e) => {
   const target = e.target as HTMLElement;
+  const pick = target.closest<HTMLElement>('[data-pick]')?.dataset.pick;
+  if (pick) return post({ type: 'switchServer', id: pick });
+  const makeDefault = target.closest<HTMLElement>('[data-default]')?.dataset.default;
+  if (makeDefault) return post({ type: 'setDefault', id: makeDefault });
+  if (target.closest('[data-clear]')) return post({ type: 'switchServer', id: '' });
   const runEl = target.closest<HTMLElement>('[data-run]');
   if (runEl) {
     closePopups();
@@ -1055,6 +1114,13 @@ window.addEventListener('message', (event: MessageEvent<RemoteHostToWebview>) =>
   switch (m.type) {
     case 'state': {
       const changed = m.current !== serverId || m.root?.path !== rootPath;
+      // A new icon theme (or none): drop the icons received so far; the listings below arrive with the new ones.
+      const epoch = m.fileIcons?.epoch ?? -1;
+      const iconsChanged = epoch !== iconEpoch;
+      if (iconsChanged) {
+        iconEpoch = epoch;
+        themeIcons.clear();
+      }
       st = m;
       if (changed) {
         serverId = m.current;
@@ -1071,6 +1137,7 @@ window.addEventListener('message', (event: MessageEvent<RemoteHostToWebview>) =>
     }
     case 'children': {
       if (m.serverId !== serverId) return;
+      addIcons(m.icons);
       listings.set(m.path, m.error ? { error: m.error } : { rows: m.rows });
       for (const resolve of waiters.get(m.path) ?? []) resolve();
       waiters.delete(m.path);

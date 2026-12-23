@@ -207,6 +207,16 @@ export interface RhServer {
   connected: boolean;
 }
 
+/** A file icon of the active icon theme: an image (data URI), or a glyph of the theme's font. */
+export interface RhIcon {
+  src?: string;
+  /** The font's data URI is sent once per font id. */
+  font?: { id: string; src?: string };
+  char?: string;
+  color?: string;
+  size?: string;
+}
+
 /** One entry of a listed folder, with everything the row, its tooltip and its menu need. */
 export interface RhRow {
   name: string;
@@ -236,6 +246,9 @@ export interface RhRow {
   mtime: number;
   bytes: number;
   mode?: string;
+  /** Icon theme ids (folders: closed and open); absent with the built-in icons. */
+  icon?: string;
+  iconOpen?: string;
 }
 
 export interface RhState {
@@ -245,6 +258,10 @@ export interface RhState {
   details: { size: boolean; date: boolean; permissions: boolean; tooltips: boolean; symlinks: boolean; mappings: boolean };
   /** Root of the current server: its own menu flags (Sync with Local, SSH, web). */
   root?: { path: string; mapped: boolean; web: boolean; ssh: boolean };
+  /** The file icon theme in use (absent: built-in icons); a new epoch drops the icons received so far. */
+  fileIcons?: { epoch: number; hidesArrows: boolean };
+  /** The project the view works for, and whether it has a default server (or group). */
+  project?: { name: string; hasDefault: boolean };
   /** Server groups: the switcher lists their servers under them. */
   groups: { id: string; name: string; isDefault: boolean; servers: string[] }[];
   clipboard: boolean;
@@ -253,7 +270,7 @@ export interface RhState {
 
 export type RemoteHostToWebview =
   | RhState
-  | { type: 'children'; serverId: string; path: string; rows?: RhRow[]; error?: string }
+  | { type: 'children'; serverId: string; path: string; rows?: RhRow[]; error?: string; icons?: Record<string, RhIcon> }
   /** Folders whose listing changed: `path` and everything below it (all when absent) is listed again. */
   | { type: 'invalidate'; serverId?: string; path?: string }
   | { type: 'reveal'; serverId: string; path: string; expand: boolean }
@@ -269,7 +286,10 @@ export type RemoteHostToHost =
   | { type: 'select'; serverId: string; paths: string[] }
   | { type: 'open'; serverId: string; path: string }
   | { type: 'command'; command: string; serverId: string; paths: string[] }
+  /** '' clears the choice (the view falls back to the project's default server, or nothing). */
   | { type: 'switchServer'; id: string }
+  /** Makes a server the current project's default. */
+  | { type: 'setDefault'; id: string }
   | { type: 'run'; command: string; args?: unknown[] }
   | { type: 'move'; serverId: string; paths: string[]; targetDir: string }
   | { type: 'dropFiles'; serverId: string; targetDir: string; uris: string[] }

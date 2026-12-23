@@ -1,6 +1,6 @@
 import * as vscode from 'vscode';
 import { posix, basename } from 'node:path';
-import type { ConfigStore, ResolvedServer } from '../config/ConfigStore';
+import type { ConfigStore, Project, ResolvedServer } from '../config/ConfigStore';
 import type { ServerManager } from '../core/ServerManager';
 import type { TransferQueue } from '../core/TransferQueue';
 import type { StateCache } from '../core/StateCache';
@@ -10,7 +10,8 @@ import { parseRemoteUri, SCHEME } from '../fs/uri';
 import { log } from '../util/log';
 import { webviewHtml } from '../webviews/html';
 import { formatDate, formatPermissions, formatSize, type DetailOptions } from './entryDetails';
-import type { RemoteHostToHost, RemoteHostToWebview, RhRow, RhServer } from '../../webview/shared/protocol';
+import type { RemoteHostToHost, RemoteHostToWebview, RhIcon, RhRow, RhServer } from '../../webview/shared/protocol';
+import { FileIconTheme } from './FileIconTheme';
 
 export type RemoteNode =
   | { kind: 'server'; server: ResolvedServer }
@@ -20,7 +21,10 @@ export type RemoteNode =
 type EntryNode = Extract<RemoteNode, { kind: 'entry' }>;
 
 const VIEW_ID = 'iremote.remoteHost';
+/** 1.7.2 and older: one chosen server for the whole window (migrated into SELECTIONS_KEY). */
 const SELECTED_KEY = 'iremote.remoteHost.selectedServer';
+/** The server chosen in the Remote Host, per project root. */
+const SELECTIONS_KEY = 'iremote.remoteHost.selectedServers';
 /** Show Size / Show Date / Show Permissions: view state (like PhpStorm), synced with Settings Sync. */
 const DETAILS_KEY = 'iremote.remoteHost.details';
 const DETAIL_CONTEXT: Record<keyof DetailOptions, string> = {
@@ -66,6 +70,12 @@ export class RemoteHostTree implements vscode.WebviewViewProvider, vscode.Dispos
   private busyTimer?: ReturnType<typeof setTimeout>;
   private details?: DetailOptions;
 
+  private readonly icons = new FileIconTheme();
+  private iconEpoch = 0;
+  /** Icon ids and font ids the webview already has (reset with each epoch and each new webview). */
+  private readonly sentIcons = new Set<string>();
+  private readonly sentFonts = new Set<string>();
+
   constructor(
     private readonly context: vscode.ExtensionContext,
     private readonly config: ConfigStore,
@@ -74,10 +84,22 @@ export class RemoteHostTree implements vscode.WebviewViewProvider, vscode.Dispos
     private readonly cache: StateCache,
   ) {
     this.disposables.push(
+      this.icons,
+      this.icons.onDidChange(() => {
+        this.iconEpoch++;
+        this.sentIcons.clear();
+        this.sentFonts.clear();
+        this.refresh();
+      }),
       vscode.window.registerWebviewViewProvider(VIEW_ID, this, { webviewOptions: { retainContextWhenHidden: true } }),
       config.onDidChange(() => this.refresh()),
       servers.onDidChangeConnection(() => this.postState()),
       vscode.workspace.onDidChangeConfiguration((e) => e.affectsConfiguration('iremote.remoteHost') && this.refresh()),
+      // Each project has its own server in the view: it follows the project of the active editor.
+      vscode.window.onDidChangeActiveTextEditor(() => {
+        const before = this.shownProject;
+        if (this.currentProject()?.root !== before) this.refresh();
+      }),
     );
     const busy = () => {
       if (!this.busyTimer) this.busyTimer = setTimeout(() => ((this.busyTimer = undefined), this.postBusy()), 200);
@@ -99,21 +121,57 @@ export class RemoteHostTree implements vscode.WebviewViewProvider, vscode.Dispos
     return this.selected;
   }
 
-  get selectedServerId(): string | undefined {
-    return this.context.workspaceState.get<string>(SELECTED_KEY);
+  private shownProject?: string;
+
+  /** The project the view works for: the active editor's, else the one shown last, else the first. */
+  currentProject(): Project | undefined {
+    const uri = vscode.window.activeTextEditor?.document.uri;
+    const project =
+      (uri?.scheme === 'file' ? this.config.projectFor(uri) : undefined) ??
+      this.config.projects.find((p) => p.root === this.shownProject) ??
+      this.config.projects[0];
+    this.shownProject = project?.root;
+    return project;
   }
 
+  private selections(): Record<string, string> {
+    const map = { ...this.context.workspaceState.get<Record<string, string>>(SELECTIONS_KEY) };
+    const legacy = this.context.workspaceState.get<string>(SELECTED_KEY);
+    const project = this.config.projects[0];
+    if (legacy && project && !map[project.root]) map[project.root] = legacy;
+    return map;
+  }
+
+  get selectedServerId(): string | undefined {
+    const project = this.currentProject();
+    return project ? this.selections()[project.root] : undefined;
+  }
+
+  /** Shows `id` for the current project (undefined: back to its default server, or nothing). */
   async selectServer(id: string | undefined): Promise<void> {
-    await this.context.workspaceState.update(SELECTED_KEY, id);
+    const project = this.currentProject();
+    if (project) {
+      const map = this.selections();
+      if (id) map[project.root] = id;
+      else delete map[project.root];
+      await this.context.workspaceState.update(SELECTIONS_KEY, map);
+      await this.context.workspaceState.update(SELECTED_KEY, undefined);
+    }
     this.selected = [];
     this.refresh();
   }
 
-  /** Like PhpStorm, Remote Host shows one server: the chosen one, else a project's default server, else the first. */
+  /**
+   * Like PhpStorm, Remote Host shows one server: the one chosen in this project, else the project's default server,
+   * else none — it never connects to an arbitrary server by itself. The server is resolved for the current project
+   * (shared servers get that project's mappings).
+   */
   get currentServer(): ResolvedServer | undefined {
-    const all = this.config.uniqueServers();
+    const project = this.currentProject();
+    if (!project) return undefined;
     const sel = this.selectedServerId;
-    return all.find((s) => s.id === sel) ?? all.find((s) => this.config.defaultServer(s.project)?.id === s.id) ?? all[0];
+    const chosen = sel ? (this.config.servers(project).find((s) => s.id === sel) ?? this.config.uniqueServers().find((s) => s.id === sel)) : undefined;
+    return chosen ?? this.config.defaultServer(project);
   }
 
   /** Lists again: one folder (and what is open below it), or everything with the server list when no node is given. */
@@ -209,6 +267,8 @@ export class RemoteHostTree implements vscode.WebviewViewProvider, vscode.Dispos
       mtime: stat.mtime,
       bytes: stat.size,
       mode: stat.mode !== undefined ? (stat.mode & 0o7777).toString(8).padStart(3, '0') : undefined,
+      icon: dir ? this.icons.folderIcon(posix.basename(path), false) : this.icons.fileIcon(posix.basename(path)),
+      iconOpen: dir ? this.icons.folderIcon(posix.basename(path), true) : undefined,
     };
   }
 
@@ -298,6 +358,8 @@ export class RemoteHostTree implements vscode.WebviewViewProvider, vscode.Dispos
 
   resolveWebviewView(view: vscode.WebviewView): void {
     this.view = view;
+    this.sentIcons.clear();
+    this.sentFonts.clear();
     view.webview.options = { enableScripts: true, localResourceRoots: [vscode.Uri.joinPath(this.context.extensionUri, 'dist', 'webview')] };
     view.webview.html = webviewHtml(view.webview, this.context.extensionUri, 'remote', 'Remote Host');
     const subs = [
@@ -318,6 +380,8 @@ export class RemoteHostTree implements vscode.WebviewViewProvider, vscode.Dispos
   private postState(): void {
     if (!this.view) return;
     const current = this.currentServer;
+    const project = this.currentProject();
+    const projectDefault = project && !this.config.defaultGroup(project) ? this.config.defaultServer(project)?.id : undefined;
     const servers: RhServer[] = this.config.uniqueServers().map((s) => ({
       id: s.id,
       name: s.name,
@@ -325,7 +389,7 @@ export class RemoteHostTree implements vscode.WebviewViewProvider, vscode.Dispos
       address: addressOf(s),
       rootPath: s.rootPath || '/',
       scope: s.scope,
-      isDefault: this.config.defaultServer(s.project)?.id === s.id && !this.config.defaultGroup(s.project),
+      isDefault: projectDefault === s.id,
       connected: s.type === 'local' || s.type === 'inplace' || this.servers.isConnected(s.id),
     }));
     const target = current && this.config.target(current);
@@ -338,14 +402,33 @@ export class RemoteHostTree implements vscode.WebviewViewProvider, vscode.Dispos
       groups: [
         ...new Map(
           this.config.projects.flatMap((p) =>
-            this.config.groups(p).filter((g) => g.servers.length).map((g) => [g.id, { id: g.id, name: g.name, isDefault: p.config.defaultServer === g.id, servers: g.servers.map((s) => s.id) }] as const),
+            this.config.groups(p).filter((g) => g.servers.length).map((g) => [g.id, { id: g.id, name: g.name, isDefault: project?.config.defaultServer === g.id, servers: g.servers.map((s) => s.id) }] as const),
           ),
         ).values(),
       ],
+      project: project ? { name: project.folder.name, hasDefault: this.config.defaultServers(project).length > 0 } : undefined,
+      fileIcons: this.icons.active ? { epoch: this.iconEpoch, hidesArrows: this.icons.hidesArrows } : undefined,
       clipboard: this.clipboardFilled,
       isMac: process.platform === 'darwin',
     });
     this.postBusy();
+  }
+
+  /** Definitions of the icons in `rows` the webview does not have yet. */
+  private newIcons(rows: RhRow[]): Record<string, RhIcon> | undefined {
+    const out: Record<string, RhIcon> = {};
+    for (const id of rows.flatMap((r) => [r.icon, r.iconOpen])) {
+      if (!id || this.sentIcons.has(id)) continue;
+      this.sentIcons.add(id);
+      const def = this.icons.definition(id);
+      if (!def) continue;
+      if (def.font && this.sentFonts.has(def.font.id)) out[id] = { ...def, font: { id: def.font.id } };
+      else {
+        if (def.font) this.sentFonts.add(def.font.id);
+        out[id] = def;
+      }
+    }
+    return Object.keys(out).length ? out : undefined;
   }
 
   /** Remote paths with queued or running transfers (spinners) and a one-line summary for the footer. */
@@ -386,7 +469,8 @@ export class RemoteHostTree implements vscode.WebviewViewProvider, vscode.Dispos
         const children = await this.getChildren(node);
         const error = children.find((c) => c.kind === 'error');
         if (error?.kind === 'error') return this.post({ type: 'children', serverId: m.serverId, path: m.path, error: error.message });
-        this.post({ type: 'children', serverId: m.serverId, path: m.path, rows: children.map((c) => this.rowFor(c as EntryNode)) });
+        const rows = children.map((c) => this.rowFor(c as EntryNode));
+        this.post({ type: 'children', serverId: m.serverId, path: m.path, rows, icons: this.newIcons(rows) });
         // Listing connects the server: the switcher's connection dot follows.
         return this.postState();
       }
@@ -410,7 +494,12 @@ export class RemoteHostTree implements vscode.WebviewViewProvider, vscode.Dispos
         if (VIEW_COMMANDS.has(m.command)) await vscode.commands.executeCommand(m.command, ...(m.args ?? []));
         return;
       case 'switchServer':
-        return this.selectServer(m.id);
+        return this.selectServer(m.id || undefined);
+      case 'setDefault': {
+        const project = this.currentProject();
+        if (project && this.config.findServer(m.id, project)) await this.config.saveProject(project, { ...project.config, defaultServer: m.id });
+        return;
+      }
       case 'move': {
         const server = this.config.uniqueServers().find((s) => s.id === m.serverId);
         // Skip no-op moves and moving a folder into itself or one of its subfolders.

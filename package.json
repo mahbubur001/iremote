@@ -1109,6 +1109,19 @@
           "default": true,
           "description": "Show dot-files in the Remote Host view."
         },
+        "iremote.remoteHost.fileIcons": {
+          "type": "string",
+          "enum": [
+            "theme",
+            "builtin"
+          ],
+          "enumDescriptions": [
+            "Icons of the active file icon theme (workbench.iconTheme), like the Explorer",
+            "iRemote's own icons"
+          ],
+          "default": "theme",
+          "description": "File and folder icons in the Remote Host."
+        },
         "iremote.connection.timeoutSeconds": {
           "type": "number",
           "default": 20,

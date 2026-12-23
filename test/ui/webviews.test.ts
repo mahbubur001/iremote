@@ -21,6 +21,8 @@ const workspace = join(base, 'project');
 const serverRoot = join(base, 'server').split('\\').join('/');
 const mirrorRoot = join(base, 'mirror').split('\\').join('/');
 const userData = join(base, 'user-data');
+/** A minimal file icon theme (SVG icons), loaded as a second development extension. */
+const iconThemeExt = join(base, 'test-icon-theme');
 
 const write = (path: string, data = 'x') => {
   mkdirSync(join(path, '..'), { recursive: true });
@@ -120,7 +122,21 @@ describe('webviews in VS Code', { timeout: 240_000 }, () => {
         { id: 'mirror', name: 'Mirror', type: 'local', host: '', rootPath: mirrorRoot, mappings: [{ local: '', remote: '/', web: '/' }] },
       ],
     }));
+    const svg = (color: string) => `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16"><rect width="16" height="16" fill="${color}"/></svg>`;
+    write(join(iconThemeExt, 'icons', 'php.svg'), svg('#8892bf'));
+    write(join(iconThemeExt, 'icons', 'file.svg'), svg('#999999'));
+    write(join(iconThemeExt, 'icons', 'folder.svg'), svg('#e8a33d'));
+    write(join(iconThemeExt, 'icons', 'folder-assets.svg'), svg('#3d8fe8'));
+    write(join(iconThemeExt, 'theme.json'), JSON.stringify({
+      iconDefinitions: { php: { iconPath: './icons/php.svg' }, file: { iconPath: './icons/file.svg' }, folder: { iconPath: './icons/folder.svg' }, assets: { iconPath: './icons/folder-assets.svg' } },
+      file: 'file', folder: 'folder', folderExpanded: 'folder', fileExtensions: { php: 'php' }, folderNames: { assets: 'assets' },
+    }));
+    write(join(iconThemeExt, 'package.json'), JSON.stringify({
+      name: 'ui-test-icons', publisher: 'iremote-test', version: '0.0.1', engines: { vscode: '^1.90.0' },
+      contributes: { iconThemes: [{ id: 'iremote-ui-test-icons', label: 'UI Test Icons', path: './theme.json' }] },
+    }));
     write(join(userData, 'User', 'settings.json'), JSON.stringify({
+      'workbench.iconTheme': 'iremote-ui-test-icons',
       'window.dialogStyle': 'custom',
       'iremote.log.level': 'details',
       'iremote.settings.openIn': 'editor',
@@ -149,6 +165,7 @@ describe('webviews in VS Code', { timeout: 240_000 }, () => {
       executablePath,
       args: [
         `--extensionDevelopmentPath=${repo}`,
+        `--extensionDevelopmentPath=${iconThemeExt}`,
         `--user-data-dir=${userData}`,
         `--extensions-dir=${join(base, 'extensions')}`,
         '--skip-welcome',
@@ -193,6 +210,15 @@ describe('webviews in VS Code', { timeout: 240_000 }, () => {
       }, 'the details card on hover');
       await viewMenu('✓ Show Details on Hover');
       await win.waitForTimeout(300);
+    });
+
+    it('rows use the active file icon theme (by extension and folder name), built-in icons otherwise', async () => {
+      const src = (name: string) => row(name).locator('.ico img').getAttribute('src');
+      await eventually(async () => (await src('index.php'))?.includes(Buffer.from('#8892bf').toString('base64').slice(0, 6)) || (await src('index.php'))?.startsWith('data:image/svg+xml'), 'theme icon for .php');
+      assert.equal(Buffer.from(String(await src('index.php')).split(',')[1], 'base64').toString().includes('#8892bf'), true, 'the php icon');
+      assert.equal(Buffer.from(String(await src('robots.txt')).split(',')[1], 'base64').toString().includes('#999999'), true, 'the default file icon');
+      assert.equal(Buffer.from(String(await src('assets')).split(',')[1], 'base64').toString().includes('#3d8fe8'), true, 'the folder-name icon');
+      await shot('theme-icons');
     });
 
     it('F2 renames inline and refuses a name that exists', async () => {
