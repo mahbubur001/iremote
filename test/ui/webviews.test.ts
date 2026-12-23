@@ -220,7 +220,9 @@ describe('webviews in VS Code', { timeout: 240_000 }, () => {
       assert.equal(Buffer.from(String(await src('assets')).split(',')[1], 'base64').toString().includes('#3d8fe8'), true, 'the folder-name icon');
       // Arrows: VS Code's codicon without a product icon theme; rows show the hand cursor.
       assert.equal(await row('assets').locator('.twist .codicon-chevron-down').count(), 1, 'the codicon arrow');
-      assert.equal(await row('index.php').evaluate((el) => getComputedStyle(el).cursor), 'pointer');
+      // Runs in the page (the test's own typings have no DOM).
+      const cursor = await row('index.php').evaluate((el) => (globalThis as unknown as { getComputedStyle(e: unknown): { cursor: string } }).getComputedStyle(el).cursor);
+      assert.equal(cursor, 'pointer');
       await shot('theme-icons');
     });
 
